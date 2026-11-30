@@ -1,5 +1,6 @@
 package com.flipkart.krystal.krystex;
 
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.flipkart.krystal.vajram.exception.VajramDefinitionException;
@@ -19,11 +20,23 @@ class DuplicateVajramIdTest {
     assertThatThrownBy(
             () ->
                 VajramGraph.builder()
-                    .loadFromPackage(
-                        "com.flipkart.krystal.krystex.test_vajrams.duplicateid")
+                    .loadFromPackage("com.flipkart.krystal.krystex.test_duplicate_vajrams")
                     .build())
         .isInstanceOf(VajramDefinitionException.class)
         .hasMessageContaining("same vajram id")
         .hasMessageContaining("DuplicateIdVajram");
+  }
+
+  @Test
+  void loadingASingleVajramId_doesNotThrow() {
+    // Only one DuplicateIdVajram lives under pkg1, so there is no collision and the duplicate-id
+    // check must stay out of the way. This guards against the check wrongly rejecting the same
+    // vajram being discovered more than once.
+    assertThatCode(
+            () ->
+                VajramGraph.builder()
+                    .loadFromPackage("com.flipkart.krystal.krystex.test_duplicate_vajrams.pkg1")
+                    .build())
+        .doesNotThrowAnyException();
   }
 }

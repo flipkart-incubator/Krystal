@@ -191,6 +191,11 @@ public final class VajramGraph {
     VajramID vajramID = vajramDefinition.vajramId();
     VajramDefinition existingDefinition = vajramDefinitions.get(vajramID);
     if (existingDefinition != null) {
+      if (existingDefinition.defType().equals(vajramDefinition.defType())) {
+        // The same vajram was discovered more than once (e.g. loaded via both a package scan and
+        // an explicit class). This is harmless - return the already-registered definition.
+        return existingDefinition;
+      }
       throw new VajramDefinitionException(
           "Two vajrams cannot share the same vajram id (%s). Vajram ids are derived from the vajram class' simple name, so vajrams %s and %s collide. Rename one of the vajram classes so that their simple names differ."
               .formatted(

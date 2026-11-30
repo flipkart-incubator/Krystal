@@ -1,4 +1,4 @@
-package com.flipkart.krystal.krystex.test_vajrams.duplicateid.pkg2;
+package com.flipkart.krystal.krystex.test_duplicate_vajrams.pkg2;
 
 import com.flipkart.krystal.vajram.ComputeVajramDef;
 import com.flipkart.krystal.vajram.Vajram;
@@ -6,7 +6,7 @@ import com.flipkart.krystal.vajram.facets.Output;
 
 /**
  * Fixture for the duplicate-vajram-id test. Shares its simple name {@code DuplicateIdVajram} with
- * {@link com.flipkart.krystal.krystex.test_vajrams.duplicateid.pkg1.DuplicateIdVajram}. See issue
+ * {@link com.flipkart.krystal.krystex.test_duplicate_vajrams.pkg1.DuplicateIdVajram}. See issue
  * #313.
  */
 @Vajram
