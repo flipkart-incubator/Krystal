@@ -29,6 +29,7 @@ the final response. A vajram is declared like this:
 ```keka
 `pure
 *vj name(input1: Type1; input2: *Type2): Output~<Errors>
+    keeps (input1 in input2)
     inject (injection: Type3)
     permit module {
   facet1: T1 = dependency(input = input1);   // facets: dependencies and fields
@@ -45,6 +46,7 @@ the final response. A vajram is declared like this:
   when the output is available (`~`, `~~`, see [Vajram output completion](#vajram-output-completion)) and what the
   vajram can fail with (`?`, `<...>`, see [Errability](#errability)). A vajram that returns nothing has the output
   type `void`.
+* [Held inputs](#declared-borrow-summaries): `keeps (...)` declares which inputs the vajram may store, and where.
 * [Vajram injections](#vajram-injections): `inject (...)` declares values that the runtime provides every time the
   vajram is executed.
 * [Permissions](#permissions): `permit` is followed by a level (`private`, `package`, `module` or `public`), or by a
@@ -339,7 +341,8 @@ Every value exists only after its model's [`start`](#start) has succeeded.
 * **Pointers point outward.** Data may point to data owned by its own scope or by an enclosing scope, never to data
   owned by an inner scope, because inner scopes end first. So model fields and collection elements may refer to data
   they do not own, provided it is owned by the same or an enclosing scope. The compiler checks this against the call
-  tree. No lifetime annotations are needed.
+  tree. No lifetime annotations are needed. Data held this way is a [held borrow](#held-borrows): it is shared or lent
+  until its holder's last use.
 * **Destination passing.** Data that escapes a vajram is allocated directly in the scope it escapes to. It is never
   copied there when the vajram completes. The compiler infers where each allocation goes. Each vajram receives hidden
   destinations: one for its output (the caller's scope), and one for each mutable borrow (the scope that owns the
@@ -360,7 +363,7 @@ Every value exists only after its model's [`start`](#start) has succeeded.
   data earlier, for example by placing it on the stack of a logic block or freeing it after its last use, whenever no
   remaining code can observe it.
 * **Holders.** Data held by a container is kept alive by its *holders*. A holder is a stored reference to the data: a
-  collection element, a model field, or a facet. A borrow passed to a call is not a holder. A reference that is still
+  collection element, a model field, or a facet. A borrow passed to a call is not a holder, unless the callee [stores it](#held-borrows). A reference that is still
   used after the container it came from is changed becomes a holder for as long as it is used.
 * **Youngest common scope (YCS).** Data with more than one holder belongs to the youngest scope that encloses the scopes
   of all its holders. A new holder in an older scope moves the YCS outward. Everything the data refers to moves with
@@ -400,8 +403,10 @@ An input's declaration says how the callee receives it:
 The one exception is an `` `own `` input of an object type, which takes the value over instead of borrowing it (see
 [Explicit end](#owners)).
 
-* **A borrow lasts the call.** Every dependency call completes before the vajram that made it, so a borrow is valid for
-  the callee's whole run, across every await in it. Data that refers to borrowed data follows the
+* **A borrow lasts at least the call.** Every dependency call completes before the vajram that made it, so a borrow
+  is valid for the callee's whole run, across every await in it. A callee may also store a borrowed input, or a part
+  of it, in its output or in data reachable from one of its mutable inputs. The borrow is then
+  [held](#held-borrows), and lasts until the last use of what holds it. Data that refers to borrowed data follows the
   [scope](#scopes) rule: it may only refer outward.
 * **The call site does not say how an input is passed.** The caller writes `t`, and the compiler decides how to pass
   it. The one exception is a mutable borrow, which is marked at the call site with `*`, so that a reader can see
@@ -415,6 +420,8 @@ The one exception is an `` `own `` input of an object type, which takes the valu
   that place, or of a part or parent of it. The developer must order such calls with an explicit dependency between
   them. Otherwise it is a compile error.
 * A borrow of a field or element counts as a borrow of its whole parent.
+* Using a value that holds a borrow counts as using the borrowed place: as a mutable borrow of it if the held borrow
+  is mutable, and as an immutable borrow otherwise.
 
 #### Moves
 
@@ -430,6 +437,113 @@ never writes a move. (Values of `` `explicitEnd(Must) `` models follow additiona
   afterwards.
 * The runtime reads facets too: decorators, dedup keys, logging, and `~~` persistence. They see inputs before the logic
   runs and outputs after it, and never see a moved facet.
+
+#### Held borrows
+
+A borrow that a callee stores is **held**: a model field, a container element, an output or a [lambda](#lambdas)
+refers to the borrowed data, and the borrow lasts until the last use of that holder.
+
+| Held borrow            | While it is held, the owner                    | The value is |
+|------------------------|------------------------------------------------|--------------|
+| Immutable (`x: T`)     | may read `x`, but not mutate it                | **shared**   |
+| Mutable (`x: *T`)      | may not use `x` at all                         | **lent**     |
+
+* **Sharing.** A value is shared when it has more than one [holder](#freeing). While a value is shared, nothing can
+  mutate it, not even its owner, so every holder sees the same value. A value declared `*T` can be shared too: it
+  cannot be mutated until it is exclusive again.
+* **Lending.** A lent value has one holder, which reaches it with the holder's own mutability: through an exclusive
+  `*Writer`, the lent `w.buf` is mutable; through a `Writer`, or a shared one, it can only be read.
+* **Exclusive access.** A value is *exclusive* to a scope when that scope owns it and nothing else holds or borrows it.
+  A value lent as `*T`, for a call or held, is exclusive to its borrower.
+* **Mutation needs exclusive access.** An owned value can be moved into a `*T` binding (see [Start](#start)) only
+  when it is exclusive. Moving a value that may be shared into a `*T` binding is a compile error; the developer writes
+  `copy` instead.
+* **Borrow summaries.** For each input of a vajram, the compiler infers where the vajram may store it: in its output,
+  or in data reachable from one of its mutable inputs. This follows dependencies transitively. At a call site, the
+  caller treats what it passed as shared (an immutable input) or lent (a mutable input) for as long as any data that
+  may hold it is still used: until the last use of the output facet, or of anything that the mutable input reaches. A
+  store on only some paths counts as a store on every path, so it restricts the caller on paths where nothing was
+  stored.
+* **Methods.** A method may return `this`, or a part of it. `this` is then held by the output: shared for a method that
+  takes `this` immutably, and lent for a `vj *name` method.
+* **Field paths.** For data stored in models, the compiler infers, for every field path at any nesting depth (for
+  example `Cache.entries[]` or `Order.customer.address`), whether that path may hold a shared value and whether it may
+  hold a lent one. All elements of a collection share one path. Mutating in place through a path that may hold a shared
+  value is a compile error. Replacing the value at that path is allowed, since it does not change the shared value.
+* **Values that hold lent borrows** cannot outlive the lent data (the [scope](#scopes) rule), and, even when their
+  model is a value model, are never deduped or cached and never cross a process boundary or `~~`.
+* **`copy`** makes an independent value: it copies the data a value owns and the data it holds lent, and shares the
+  data it holds shared.
+* **Deduped and cached outputs are shared**, since every caller and the cache hold them (see
+  [Scopes](#scopes)). A call whose output its caller moves into a `*T` binding is not deduped or cached: the runtime
+  runs it for that caller alone.
+* An [`explicitEnd(Must)`](#explicit-end) value cannot be held by anything but its owner.
+
+```keka
+`val model Config(timeoutMs: int32; region: string)
+`obj model Cache(entries: List<Config>) {
+  vj *put(cfg: Config): void { entries.*add(item = cfg) }   // Cache.entries[] may hold a shared value
+}
+`obj model Writer(buf: Buffer) {
+  vj *write(s: string): void { buf.*append(s = s) }
+}
+vj writer(buf: *Buffer): Writer { new Writer(buf = *buf) }   // buf is held by the output
+
+vj setup(cache: *Cache; buffer: *Buffer): void {
+  cfg: *Config = new Config(timeoutMs = 1000; region = "in");
+  tuned: void = cfg.*setTimeout(ms = 5000);   // exclusive: mutated in place
+  stored: void = cache.*put(cfg = cfg);       // cfg is now shared with the cache
+  // cfg.*setTimeout(ms = 1)                  // error: cfg may be shared; use 'copy cfg'
+  // cache.*entries[0].*setTimeout(ms = 1)    // error: Cache.entries[] may hold a shared value
+
+  w: *Writer = writer(buf = *buffer);         // buffer is lent to w
+  a: void = w.*write(s = "a");
+  // buffer.*clear()                          // error: buffer is lent to w until w's last use
+}
+```
+
+##### Declared borrow summaries
+
+Callers in other compilation units see only signatures, so `public` vajrams and models declare what they hold:
+
+* **By default, a `public` vajram stores none of its inputs**, and every field path of a `public` model holds only data
+  it owns.
+* **`keeps`** declares where a vajram may store its inputs. It is a clause after the output type, before `inject`
+  and `permit`, listing `held in holder` pairs:
+
+  | Clause                         | Meaning                                                      |
+  |--------------------------------|--------------------------------------------------------------|
+  | `keeps (cfg in cache)`         | `cfg` may be stored in data reachable from the input `cache` |
+  | `keeps (buf in output)`        | `buf` may be stored in the output                            |
+  | `keeps (cfg in this)`          | A method may store `cfg` in its `this`                       |
+  | `keeps (this in output)`       | A method's output may hold `this`, or a part of it           |
+  | `keeps (cfg in cache.entries)` | `cfg` may be stored only under the path `cache.entries`      |
+  | `keeps (cfg in cache, buf in output)` | Several pairs                                         |
+
+  * The held side is an input or `this`. The holder is a mutable input, `this` in a `vj *name` method, or `output`,
+    optionally followed by a field path, which covers everything beneath it.
+  * Whether an input is shared or lent follows from its declaration: an immutable input is shared with its holder,
+    and a mutable one (`*T`, or `this` in a `vj *name` method) is lent.
+* A field of a `public` model that may hold a shared value is annotated `` `shared ``, and one that may hold a lent
+  value `` `lent ``. The annotation covers every path beneath the field.
+* The compiler checks the body against the declarations: storing an input or a value where the declarations do not
+  allow it is a compile error at the store. Declaring more than the body stores is allowed.
+* A [vajram trait](#vajram-trait), and a bodiless method of a model that others implement, declare the same
+  annotations. An implementation may hold no more than they declare.
+* Across compilation units, these facts are per field of each model. Within one, the compiler tracks full paths.
+* The annotations may also be written on vajrams and models that are not `public`, where they are checked the same way.
+
+```keka
+vj remember(cache: *Cache; cfg: Config): void keeps (cfg in cache) permit public { cache.*put(cfg = cfg) }
+
+`obj model Cache(entries: `shared List<Config>) permit public {
+  vj *put(cfg: Config): void keeps (cfg in this) { entries.*add(item = cfg) }
+}
+
+`obj model Conn(sock: Socket) permit public {
+  vj *socket(): Socket keeps (this in output) { sock }
+}
+```
 
 #### Start
 
@@ -449,8 +563,16 @@ never writes a move. (Values of `` `explicitEnd(Must) `` models follow additiona
   the constructing code handles or propagates the error as it would a dependency's error.
 * **Nested models.** A model's fields are constructed, and so started, before the model itself, in declaration order.
   If the model's own `start` fails, its fields that have already started are ended, in reverse order.
-* **Freezing** turns `*T` into `T`, recursively. It moves the value rather than copying it. (This replaces
-  `value#make`; syntax undecided.) Getting `*T` from `T` needs an explicit `copy`.
+* **Mutability belongs to the binding that owns a value**, not to the value. Moving an owned value from a `*T`
+  binding into a `T` binding makes it immutable, recursively; moving it from a `T` binding into a `*T` binding makes it
+  mutable again, in place, provided it is [exclusive](#held-borrows). A value that may be shared, or one that is only borrowed, becomes `*T` only through an
+  explicit `copy`.
+
+  ```keka
+  o: Order = price(order = draft);   // owned, immutable
+  m: *Order = o;                     // a move: mutable again, since o is exclusive
+  f: Order = m;                      // a move: immutable
+  ```
 * **Deserialization** also constructs values, so a deserialized value has been started too.
 * Different ways of constructing a model are written as
   [makers](KEKA_DESIGN_PATTERNS.md#makers).
@@ -547,13 +669,16 @@ error fails too, so nothing reads the partial data.
 
 * Syntax for: the `` `own `` annotation's name, draining a container, the kinds and `` `explicitEnd `` a type
   parameter accepts, methods constrained on type parameters, naming user-declared implementations, `start`,
-  freezing, and blocks.
+  and blocks.
 * How the guarantees that `start` establishes are kept for mutable values (for example by running a value model's
-  `start` again when a `*T` is frozen, or by allowing mutation only through the model's own methods).
+  `start` again when a value moves from a `*T` binding into a `T` binding, or by allowing mutation only through the model's own methods).
 * Whether a scope that owns values with ending vajrams may suspend across `~~`, and how such a value shared by a
   whole vector of elements ends when some elements fail.
 * How the compiler determines retry safety and hedge safety.
 * Freeing memory before a long-lived scope ends, for structures whose contents churn (caches, registries, sessions).
+* Names of the field annotations in [declared borrow summaries](#declared-borrow-summaries) (`` `shared ``,
+  `` `lent ``).
+* How a `*vj` function value is lent at a call site and called (whether calls are marked with `*`).
 * Whether [Write-only references](#write-only-references) are reworked as a parameter mode under this model.
 
 
@@ -587,8 +712,8 @@ model Money(amountMinor: int64; currency: string = "USD";)
   [Memory model](#memory-model).
 * **No implicit copies.** Assigning or passing a value never copies it. A copy is made only by explicitly calling a
   `copy` vajram.
-* **Construction and freezing.** Constructing a value runs its model's [`start`](#start). Freezing turns a mutable
-  value into an immutable one. Different ways of
+* **Construction and mutability.** Constructing a value runs its model's [`start`](#start). Mutability belongs to
+  the binding that owns a value, and moving the value between bindings changes it. Different ways of
   building a model are written as [makers](KEKA_DESIGN_PATTERNS.md#makers).
 * **Kinds.** Every model is a value model or an object model, and an object model may also require an
   [explicit end](#explicit-end). See
@@ -1281,7 +1406,7 @@ method is called on, and `*vj` mutates state outside its scope that is not lent 
 
 | Source of the effect                                                   | `*`                                                            |
 |------------------------------------------------------------------------|----------------------------------------------------------------|
-| A mutable input (`x: *T`) or an `` `own `` input that it ends           | Inferred: it is visible in the signature                       |
+| A mutable input (`x: *T`), a `*vj` function input, or an `` `own `` input that it ends | Inferred: it is visible in the signature                       |
 | A dependency on a vajram with an effect, in a vajram that is not `public` | Inferred: every caller is compiled together with the body    |
 | A dependency on a vajram with an effect, in a `public` vajram          | **Required.** Callers in other compilation units read only the signature |
 | A [vajram trait](#vajram-trait)                                        | **Required.** It is part of the trait's contract              |
@@ -1383,38 +1508,46 @@ typed: List<User> = users.filter(vj (u: User): bool { u.age ge 18 });
 * A local, a facet or an input may have a function type. A model field, a container element, or an output may hold an
   [escaping](#escaping-lambdas) lambda.
 * Lambdas have no kind: neither `` `val `` nor `` `obj `` applies to them.
+* Function values cannot be compared: `eq` and `same` on them are compile errors. A call that receives a function value
+  is never deduped or cached, and never crosses a process boundary or `~~`.
 
 #### Capturing
 
-A lambda **captures** the variables of the enclosing code that its body uses. Captures are never declared: what a
-lambda captures, and how, follows from what it does with them and from whether it escapes.
+A lambda **captures** the variables of the enclosing code that its body uses. Captures are never declared: a lambda
+borrows what it captures, immutably what it only reads and mutably what it mutates, and holds those borrows for as long
+as it is used.
 
-* **A lambda that does not escape** is only passed to calls, and called during them. It may capture anything,
-  including mutable borrows, and mutate what it captures:
-    * A lambda that captures `*x` is a mutable lend of `x` for the call it is passed to. Nothing else may use `x`
-      concurrently with that call, by the rules of [Borrows](#borrows).
-    * A lambda that captures a mutable borrow cannot be called concurrently, and cannot be passed to a fanout.
+* **A lambda that does not escape** is only passed to calls, and called during them. Its captured borrows last the call
+  it is passed to:
+    * A lambda that captures `*x` is a mutable lend of `x` for that call. Nothing else may use `x` concurrently with
+      it, by the rules of [Borrows](#borrows).
     * Mutating a captured value that the enclosing vajram owns is a local mutation. Mutating a captured mutable input
       is an effect of the enclosing vajram, as lending it would be.
-    * A lambda cannot take over (`` `own ``) a captured value, since it may be called any number of times.
-* An input of a function type is borrowed for the call, like any input: the callee may call it, but not store it.
+* **A `*vj` lambda**, one that mutates what it captures, is called only with exclusive access to it: it cannot be
+  called concurrently, cannot be passed to a fanout, and cannot be called while it is shared.
+* A lambda cannot take over (`` `own ``) a captured value, since it may be called any number of times.
+* An input of a function type is borrowed like any input: the callee may call it, and may store it as a
+  [held borrow](#held-borrows).
 
 #### Escaping lambdas
 
 A lambda **escapes** when it is stored where it outlives the call that created it: in a model field, in a container,
-in an output, or in an `` `own `` input of a function type (`` listener: `own vj (e: Event): void ``), which lets the
-callee store it.
+in an output, or in data reachable from a mutable input.
 
-* **An escaping lambda takes its captures over.** Every captured value is moved into the lambda. Using it in the
-  enclosing code afterwards is a compile error, which names the lambda.
-* **An escaping lambda never captures mutable state.** Capturing a mutable value, or a value that must be ended
-  ([explicit end](#explicit-end), since ending is a mutation), is a compile error. So is capturing a borrowed input,
-  which is not the enclosing vajram's to move: use `copy` first.
-* An escaping lambda may still receive mutable data as an input each time it is called:
-  `vj (state: *AppState, e: Event): void`. That is a borrow for each call, checked as usual.
+* **Its captures are [held borrows](#held-borrows).** What it captures immutably is shared, and what it captures
+  mutably is lent, until the lambda's last use. For example, a lambda that captures `*counter` and is stored in
+  `bus` leaves `counter` unusable by the enclosing code until the last use of `bus`.
+* What it captures from the enclosing vajram's own scope moves with it when it outlives that vajram (see
+  [destination passing](#scopes)). What it captures from a borrowed input stays borrowed, and the vajram's
+  [borrow summary](#held-borrows) says where the input is held.
+* A lambda cannot capture an [`explicitEnd(Must)`](#explicit-end) value and escape, since such a value is held only by
+  its owner.
 
-This is deliberate. Keka is a dataflow language: state is not shared with code that runs later. A listener that would
-mutate shared state is written as a dataflow instead (see [Streams](#streams), a candidate feature).
+```keka
+vj subscribe(bus: *Bus; counter: *Counter): void {
+  bus.*onEvent(listener = *vj (e: Event) { counter.n = counter.n + 1 })   // counter is held by bus
+}
+```
 
 ### Errability
 
@@ -1965,6 +2098,28 @@ them in inline variants.
 generics is fixed (monomorphization, or a uniform representation that carries a runtime type), or when real code needs
 ad hoc unions of type parameters often enough that the wrapping becomes a burden.
 
+### Inferred held borrows
+
+**Decided:** 2026-12-15. **Rule:** whether a value is [shared or lent](#held-borrows) is inferred: per facet within a
+vajram, through borrow summaries across calls, and per field path for data stored in models. Types never say it;
+`public` vajrams and models declare it at their boundary.
+
+**Why:** mutability is part of a program's intent and is written, but holding a borrow is a consequence of where data
+is stored, which the compiler can see. Inferring it keeps types to `T` and `*T`.
+
+**Costs:**
+
+* Facts inferred across files: a store added in one vajram can make an in-place mutation elsewhere a compile error.
+  The error must name the store that caused it.
+* Conditional stores over-restrict callers on paths where nothing was stored.
+* `public` vajrams and models annotate what they hold, and across compilation units the facts are per field of each
+  model rather than per full path.
+* All elements of a collection share one path, so one shared element stops in-place mutation of all of them, and a
+  collection of holders keeps everything they borrow held until the collection's last use.
+
+**Revisit when:** errors caused by distant stores become common, when collections need to mix exclusive and shared
+elements, or when holders in collections keep borrows held far longer than needed.
+
 ## Candidate feature Specs
 
 Features in this section are **not** part of the language yet. They are designs under consideration, recorded so that
@@ -2362,8 +2517,7 @@ through a `w List<Dog>` can be given a `w List<Animal>`.
 
 ### Streams
 
-**Status:** candidate. The intended answer to the listener pattern: Keka does not let code that runs later share
-mutable state (see [Escaping lambdas](#escaping-lambdas)), so events are written as a dataflow instead.
+**Status:** candidate. Events written as a dataflow, rather than as listeners that are called later.
 
 A **stream** is a fanout over time: a facet holding many values that arrive over time from one call, with a length that
 is not known in advance. Today's fanout facets (`T...`) are finite streams that come from many calls.
