@@ -1526,6 +1526,27 @@ another: `vj (x: int32): vj (y: int32): int32`.
 * A local, a facet or an input may have a function type. A model field, a container element, or an output may hold an
   [escaping](#escaping-lambdas) lambda.
 * Lambdas have no kind: neither `` `val `` nor `` `obj `` applies to them.
+
+**Typing.** A lambda's type is its head: `vj (x: int32): int32 { x mul 2 }` has the type `vj (x: int32): int32`.
+
+* **Expected types.** A lambda written where a function type is expected (a facet or local declared with one, or an
+  input of the vajram it is passed to) takes its unwritten input types from that type, and its unwritten output type
+  is inferred from its body. A lambda with an unwritten input type and no expected type is a compile error.
+
+  ```keka
+  double: vj (n: int32): int32 = vj (n) n mul 2;   // n: int32
+  apply(x = 5; f = vj (n) n mul 2)                 // n: int32, from apply's input f
+  s.apply(vj (x) x)                                // error: x has no type to infer
+  ```
+* **Exact match.** Written input and output types must be the types expected, and the number of inputs must match.
+  A union's variant does not stand in for the union here, though it does elsewhere: where `vj (p: Payment): string`
+  is expected, `vj (c: Card) ...` is an error, and where `vj (c: Card): string` is expected, so is
+  `vj (p: Payment) ...`. (See [Variance-aware function types](#variance-aware-function-types).)
+* **`vj` where `*vj` is expected.** A `vj` function value may be given where a `*vj` one is expected, since it
+  mutates nothing. A `*vj` value where a `vj` one is expected is a compile error.
+* **Errable lambdas.** A lambda's output may be errable, written `vj (id: string): User? { ... }` or inferred, and
+  its body may fail with `err`, as any `now` vajram's output block may.
+* Inside the body, a lambda's inputs shadow names of the enclosing code.
 * Function values cannot be compared: `eq` and `same` on them are compile errors. A call that receives a function value
   is never deduped or cached, and never crosses a process boundary or `~~`.
 
@@ -2599,3 +2620,20 @@ Open questions:
 [Model methods](#model-methods)). Declaring them instead in a separate block, possibly in another file, as Rust's
 `impl` blocks are, would let one model implement several contracts, and let an implementation be added without editing
 the model. Whether `impl` should be such a block, for models and for vajram traits, is to be discussed.
+
+### Variance-aware function types
+
+**Status:** candidate. **Priority:** P0.
+
+Today a lambda's written types must match the expected function type exactly (see [Lambdas](#lambdas)). Matching by
+variance would also accept the two safe mismatches, where a union's variant stands in for the union:
+
+* **Wider inputs** (contravariant): where `vj (c: Card): string` is expected, a lambda taking any `Payment`,
+  `vj (p: Payment) { ... }`, handles every `Card` it is given.
+* **Narrower outputs** (covariant): where `vj (n: int64): Payment` is expected, `vj (n: int64): Card { ... }`
+  returns a `Payment`.
+
+A narrower input (`vj (c: Card)` where `vj (p: Payment)` is expected) stays an error, since the caller may pass any
+variant. The cost is in code generation: a variant and its union are different types in the target, so each accepted
+mismatch needs a generated adapter that converts the argument or the result. Every program accepted today would still
+be accepted.
