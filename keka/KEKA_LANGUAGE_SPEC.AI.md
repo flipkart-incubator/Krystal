@@ -524,8 +524,8 @@ Callers in other compilation units see only signatures, so `public` vajrams and 
     optionally followed by a field path, which covers everything beneath it.
   * Whether an input is shared or lent follows from its declaration: an immutable input is shared with its holder,
     and a mutable one (`*T`, or `this` in a `vj *name` method) is lent.
-* A field of a `public` model that may hold a shared value is annotated `` `shared ``, and one that may hold a lent
-  value `` `lent ``. The annotation covers every path beneath the field.
+* A field of a `public` model that may hold a shared value is annotated `` `keeps ``, and one that may hold a lent
+  value `` `*keeps ``. The annotation covers every path beneath the field.
 * The compiler checks the body against the declarations: storing an input or a value where the declarations do not
   allow it is a compile error at the store. Declaring more than the body stores is allowed.
 * A [vajram trait](#vajram-trait), and a bodiless method of a model that others implement, declare the same
@@ -536,7 +536,7 @@ Callers in other compilation units see only signatures, so `public` vajrams and 
 ```keka
 vj remember(cache: *Cache; cfg: Config): void keeps (cfg in cache) permit public { cache.*put(cfg = cfg) }
 
-`obj model Cache(entries: `shared List<Config>) permit public {
+`obj model Cache(entries: `keeps List<Config>) permit public {
   vj *put(cfg: Config): void keeps (cfg in this) { entries.*add(item = cfg) }
 }
 
@@ -676,9 +676,6 @@ error fails too, so nothing reads the partial data.
   whole vector of elements ends when some elements fail.
 * How the compiler determines retry safety and hedge safety.
 * Freeing memory before a long-lived scope ends, for structures whose contents churn (caches, registries, sessions).
-* Names of the field annotations in [declared borrow summaries](#declared-borrow-summaries) (`` `shared ``,
-  `` `lent ``).
-* How a `*vj` function value is lent at a call site and called (whether calls are marked with `*`).
 * Whether [Write-only references](#write-only-references) are reworked as a parameter mode under this model.
 
 
@@ -1525,6 +1522,20 @@ as it is used.
       is an effect of the enclosing vajram, as lending it would be.
 * **A `*vj` lambda**, one that mutates what it captures, is called only with exclusive access to it: it cannot be
   called concurrently, cannot be passed to a fanout, and cannot be called while it is shared.
+* **A `*vj` function value is a mutable value.** Passing it is a mutable lend, written `*f`, and calling it is marked
+  before its name, as a `vj *name` method call is: `*f(i)`. Leaving out either `*` is a compile error, as is writing
+  it for a function value that is not `*vj`. A lambda written at the call (`items.forEach(*vj (i) { ... })`) is
+  passed as it is.
+
+  ```keka
+  *vj tallyAll(items: List<Item>; f: *vj (i: Item): void): void {
+    items.forEach(*f)         // f is lent mutably to forEach
+  }
+
+  *vj tallyOne(item: Item; f: *vj (i: Item): void): void {
+    *f(item)                  // calling f mutates what it captures
+  }
+  ```
 * A lambda cannot take over (`` `own ``) a captured value, since it may be called any number of times.
 * An input of a function type is borrowed like any input: the callee may call it, and may store it as a
   [held borrow](#held-borrows).
