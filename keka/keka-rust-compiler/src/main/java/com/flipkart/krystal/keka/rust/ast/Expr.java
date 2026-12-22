@@ -32,6 +32,28 @@ public sealed interface Expr {
 
   record Not(Expr operand) implements Expr {}
 
+  /** {@code neg x}: numeric negation. */
+  record Neg(Expr operand) implements Expr {}
+
+  /**
+   * A lambda: a vajram without a name, e.g. {@code vj (x) x mul 2} or {@code vj (u: User): bool {
+   * u.age ge 18 }}. {@code body} is its block; an expression body ({@code blockBody} false) is a
+   * block with no statements whose value is that expression. {@code output} is the written output
+   * type, or null when it is inferred. {@code mutating} is the {@code *} of {@code *vj}: the lambda
+   * mutates what it captures.
+   */
+  record Lambda(
+      List<Input> inputs,
+      @Nullable TypeRef output,
+      boolean mutating,
+      LogicBlock body,
+      boolean blockBody)
+      implements Expr {
+
+    /** An input of a lambda; {@code type} is null when it is left to be inferred. */
+    public record Input(String name, @Nullable TypeRef type) {}
+  }
+
   /** {@code left + right} or {@code left == right}. */
   record BinaryOp(Expr left, String operator, Expr right) implements Expr {}
 
@@ -135,25 +157,14 @@ public sealed interface Expr {
   record GrouperRef(String name) implements Expr {}
 
   /**
-   * One call in a method chain: {@code name(args)} or {@code name { lambda-body }}. Covers both
-   * {@code func_call} and {@code func_call_in_output_logic}.
+   * One call in a method chain: {@code name(args)}. Covers both {@code func_call} and {@code
+   * func_call_in_output_logic}.
    */
-  record Call(
-      String name,
-      List<Expr> args,
-      @Nullable LambdaBody lambda,
-      boolean isNew,
-      boolean isSpecial,
-      List<String> argNames)
+  record Call(String name, List<Expr> args, boolean isNew, boolean isSpecial, List<String> argNames)
       implements Expr {
 
-    public Call(
-        String name,
-        List<Expr> args,
-        @Nullable LambdaBody lambda,
-        boolean isNew,
-        boolean isSpecial) {
-      this(name, args, lambda, isNew, isSpecial, List.of());
+    public Call(String name, List<Expr> args, boolean isNew, boolean isSpecial) {
+      this(name, args, isNew, isSpecial, List.of());
     }
 
     /**
@@ -166,8 +177,4 @@ public sealed interface Expr {
 
   /** {@code (call accessor)* call} - a standalone chain of calls not hanging off a prior expr. */
   record FuncChain(List<Call> calls, List<Accessor> connectors) implements Expr {}
-
-  /** The lambda/logic-block body passed to a {@link Call}, e.g. {@code {_.userId()}}. */
-  record LambdaBody(
-      boolean soon, boolean later, List<Statement> statements, @Nullable YieldStatement yield) {}
 }

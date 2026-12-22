@@ -97,8 +97,6 @@ dependency_invocation : dependency_call SEMI ;
 
 dependency_call : FANOUT? ID '(' (dep_input_resolver SEMI)* dep_input_resolver? ')' (ERRABLE func_call)? annotated_logic_block* ;
 
-annotated_delegatable_logic_block: annotation* completion_time logic_block;
-
 annotated_logic_block: annotation*  logic_block;
 
 // A block's value is its last expression, written without `;`.
@@ -172,14 +170,22 @@ permission_level: PUBLIC | PRIVATE | PACKAGE | MODULE;
 // A leading `*` makes the declared value mutable (recursively): `*T x` on an input is a mutable
 // borrow, and on a facet or local a mutable value.
 nowType
-    : MUTATION? non_param_type ('<' ((nowType COMMA)* nowType COMMA?)? '>')? (ERRABLE err_domain?)?
+    : vajram_type
+    | MUTATION? non_param_type ('<' ((nowType COMMA)* nowType COMMA?)? '>')? (ERRABLE err_domain?)?
     | MUTATION? '[' nowType ']'
     ;
 
 type
-    : MUTATION? non_param_type ('<' ((type COMMA)* type COMMA?)? '>')? (completion_suffix err_domain?)?
+    : vajram_type
+    | MUTATION? non_param_type ('<' ((type COMMA)* type COMMA?)? '>')? (completion_suffix err_domain?)?
     | MUTATION? '[' type ']'
     ;
+
+// The type of a lambda: its head without a body, `vj (u: User): bool`. Inputs are named and typed, and
+// the output type is required. `*vj` is the type of a lambda that mutates what it captures.
+vajram_type: MUTATION? VJ LPAREN (vajram_type_input (COMMA vajram_type_input)* COMMA?)? RPAREN COLON type;
+
+vajram_type_input: ID COLON type;
 
 // An errable type's error domain, after its `?`, `~` or `~~`: `<NotFound, Unavailable>` (closed),
 // `<>` (no local errors), `<err>` (open: any error) or `<_>` (inferred).
@@ -213,7 +219,8 @@ dep_input_resolver_stat: (ID COMMA)* ID ASSIGN FANOUT? (resolver_value COMMA)* r
 // `*x` lends `x` to the dependency as a mutable borrow; the marker makes the possible change visible
 // at the call site. Without it, the value is passed as an immutable borrow (or moved, for an `own
 // input of a must-consume type).
-resolver_value: MUTATION? expr;
+// `*vj (...)` is a `*vj` lambda, not a lend of a `vj` lambda.
+resolver_value: {!(_input.LA(1) == MUTATION && _input.LA(2) == VJ)}? MUTATION expr | expr;
 dep_input_resolver_func: (ID COMMA)* ID ASSIGN FANOUT? '{' statement* block_value '}';
 
 // A block's value: its last expression. A resolver that computes several inputs gives one value
@@ -262,6 +269,7 @@ expr: var_use
     | expr accessor ID
     | expr '::' ID
     | NOT expr
+    | NEG expr
     | expr op=(MUL | DIV | REM) expr
     | expr op=(PLUS | SUB) expr
     | expr NOT? op=(LT | LE | GT | GE) expr
@@ -275,7 +283,34 @@ expr: var_use
     | NEW HASH? func_call_in_output_logic
     | grouper
     | array_expr
+    | lambda
     ;
+
+// A lambda: a vajram without a name, `vj (x) x mul 2`. Its body is one expression or one block, and
+// runs as far as an expression can, so a lambda binds loosest of all. The token after `vj` decides
+// the form: a `(` always opens the input list, so a body in parentheses needs an empty list first,
+// `vj () (a + b)`. With no inputs the list may be left out: `vj now()`, `vj { ... }`, and with an
+// output type `vj: int32 { ... }`. A written output type takes a block body (checked when the tree is
+// built, for a clear error). `*vj` marks a lambda that mutates what it captures.
+//
+// So that a `(` after `vj` always takes the first alternative, that alternative accepts any expression
+// in the parentheses and an absent body; the tree builder rejects both, suggesting `vj () (a + b)` for
+// `vj (a + b)`. The predicate keeps the last alternative from taking a `(` when both could match.
+lambda
+    : MUTATION? VJ LPAREN lambda_inputs_or_body? RPAREN (COLON type)? lambda_body?
+    | MUTATION? VJ COLON type lambda_body
+    | MUTATION? VJ {_input.LA(1) != LPAREN && _input.LA(1) != COLON}? lambda_body
+    ;
+
+// An input list, or (an error) a body written where the input list goes.
+lambda_inputs_or_body: lambda_inputs | expr ;
+
+lambda_inputs: lambda_input (COMMA lambda_input)* ;
+
+// An input's type may be left out, to be inferred from where the lambda is used.
+lambda_input: ID (COLON type)? ;
+
+lambda_body: logic_block | expr ;
 
 // Creates a model by naming its fields, e.g. `new Money(amountMinor = 5; currency = usd)`. A model
 // declared inside a union is named through it: `new Payment.Cash(amount = 5)`, `new Payment.Unknown()`.
@@ -318,9 +353,9 @@ accessor : (SOON | ERRABLE | DOT | DOT MUTATION | SOON DOT | ERRABLE DOT | SOON 
 
 func_chain: (func_call_in_output_logic accessor)* func_call_in_output_logic;
 
-func_call_in_output_logic: ID ( param_list | annotated_delegatable_logic_block );
+func_call_in_output_logic: ID param_list;
 
-func_call: ID (param_list | annotated_logic_block );
+func_call: ID param_list;
 
 // Arguments are named (`f(a = 1; b = x)`, for inputs declared with `;`) or positional (`f(1, x)`, for
 // inputs declared with `,`, and for methods); a call never mixes the two.
@@ -349,6 +384,8 @@ IS_EQ : 'eq' ;
 SAME : 'same' ;
 MUL : 'mul' ;
 SUB : 'sub' ;
+// Numeric negation, a prefix operator: `neg b`.
+NEG : 'neg' ;
 DIV : 'div' ;
 REM : 'rem' ;
 LT : 'lt' ;

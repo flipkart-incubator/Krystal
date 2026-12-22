@@ -90,6 +90,12 @@ public final class RustEmitter {
       walkExprs(binary.right(), visitor);
     } else if (expr instanceof Expr.Not not) {
       walkExprs(not.operand(), visitor);
+    } else if (expr instanceof Expr.Neg neg) {
+      walkExprs(neg.operand(), visitor);
+    } else if (expr instanceof Expr.Lambda lambda) {
+      List<Expr> parts = new ArrayList<>();
+      addBlockParts(lambda.body(), parts);
+      parts.forEach(part -> walkExprs(part, visitor));
     } else if (expr instanceof Expr.Array array) {
       array.elements().forEach(element -> walkExprs(element, visitor));
     } else if (expr instanceof Expr.MemberAccess access) {
@@ -650,6 +656,12 @@ public final class RustEmitter {
       a.elements().forEach(e -> collectVarNames(e, facetNames, out));
     } else if (expr instanceof Expr.Not n) {
       collectVarNames(n.operand(), facetNames, out);
+    } else if (expr instanceof Expr.Neg n) {
+      collectVarNames(n.operand(), facetNames, out);
+    } else if (expr instanceof Expr.Lambda lambda) {
+      List<Expr> parts = new ArrayList<>();
+      addBlockParts(lambda.body(), parts);
+      parts.forEach(part -> collectVarNames(part, facetNames, out));
     } else if (expr instanceof Expr.BinaryOp b) {
       collectVarNames(b.left(), facetNames, out);
       collectVarNames(b.right(), facetNames, out);
@@ -662,9 +674,6 @@ public final class RustEmitter {
       collectVarNames(c.call(), facetNames, out);
     } else if (expr instanceof Expr.Call c) {
       c.args().forEach(arg -> collectVarNames(arg, facetNames, out));
-      if (c.lambda() != null) {
-        collectVarNames(c.lambda(), facetNames, out);
-      }
     } else if (expr instanceof Expr.NewModel newModel) {
       newModel.arguments().forEach(argument -> collectVarNames(argument.value(), facetNames, out));
     } else if (expr instanceof Expr.If conditional) {
@@ -717,13 +726,6 @@ public final class RustEmitter {
     }
     if (block.yield() != null) {
       parts.addAll(block.yield().values());
-    }
-  }
-
-  private void collectVarNames(Expr.LambdaBody body, Set<String> facetNames, Set<String> out) {
-    body.statements().forEach(statement -> collectVarNames(statement, facetNames, out));
-    if (body.yield() != null) {
-      body.yield().values().forEach(value -> collectVarNames(value, facetNames, out));
     }
   }
 

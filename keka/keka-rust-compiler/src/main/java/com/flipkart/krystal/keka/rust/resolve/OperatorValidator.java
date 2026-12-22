@@ -80,6 +80,13 @@ final class OperatorValidator {
       }
       return;
     }
+    if (expr instanceof Expr.Neg neg) {
+      TypeRef operand = types.typeOf(neg.operand());
+      if (operand != null && (operand.errable() || !ExprTypes.isNumeric(operand))) {
+        diagnostics.error(location, "'neg' needs a number, not '" + describe(operand) + "'");
+      }
+      return;
+    }
     if (!(expr instanceof Expr.BinaryOp binary) || !isOperator(binary.operator())) {
       return;
     }

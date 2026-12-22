@@ -9,7 +9,9 @@ import org.jspecify.annotations.Nullable;
  * {@code Map<#batch, ProductDetails>~}, {@code string~~}. {@code mutable} is the leading {@code *}
  * ({@code *List<string>}): on an input it is a mutable borrow, on a facet or local a mutable value.
  * {@code domain} is the error domain written after {@code ?}, {@code ~} or {@code ~~} ({@code
- * User?<NotFound>}), or null when none is written.
+ * User?<NotFound>}), or null when none is written. {@code vajramType} is set for the type of a
+ * lambda, {@code vj (u: User): bool}, whose {@code name} is {@code vj}; {@code mutable} is then the
+ * {@code *} of {@code *vj}.
  */
 public record TypeRef(
     String name,
@@ -19,7 +21,43 @@ public record TypeRef(
     boolean soon,
     boolean later,
     boolean mutable,
-    @Nullable ErrDomain domain) {
+    @Nullable ErrDomain domain,
+    @Nullable VajramType vajramType) {
+
+  /** The inputs and output of a lambda's type. */
+  public record VajramType(List<Input> inputs, TypeRef output) {
+
+    /** A named, typed input of a lambda's type. */
+    public record Input(String name, TypeRef type) {}
+  }
+
+  public TypeRef(
+      String name,
+      List<TypeRef> typeArgs,
+      boolean grouperType,
+      boolean errable,
+      boolean soon,
+      boolean later,
+      boolean mutable,
+      @Nullable ErrDomain domain) {
+    this(name, typeArgs, grouperType, errable, soon, later, mutable, domain, null);
+  }
+
+  /**
+   * The type of a lambda: {@code vj (inputs): output}, or {@code *vj ...} when {@code mutating}.
+   */
+  public static TypeRef ofVajram(List<VajramType.Input> inputs, TypeRef output, boolean mutating) {
+    return new TypeRef(
+        "vj",
+        List.of(),
+        false,
+        false,
+        false,
+        false,
+        mutating,
+        null,
+        new VajramType(inputs, output));
+  }
 
   public TypeRef(
       String name,

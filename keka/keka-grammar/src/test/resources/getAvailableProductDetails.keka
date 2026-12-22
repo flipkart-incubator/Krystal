@@ -5,7 +5,7 @@ vj getAvailableProductDetails(productId: string): ProductDetails~ {
   isAvailable: bool? = isProductAvailable(productId = productId);
 
   getProductDetails(productId = productId)
-        ?default{ new ProductDetails(productId) }
+        ?default(vj new ProductDetails(productId))
       `skipIf(reason="Product is not available.")
       { isAvailable? eq false }
 }

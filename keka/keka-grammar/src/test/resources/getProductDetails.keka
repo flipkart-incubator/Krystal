@@ -7,7 +7,7 @@ vj getProductDetails
   ~{
     productIds: List<String> =
         #batch.batches()
-        .map{_.productId()}
+        .map(vj (b) b.productId())
         .toList();
     productDetails: Map<#batch, ProductDetails>~ =
       productDB.getProductDetails(productIds)

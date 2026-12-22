@@ -2,7 +2,6 @@ package com.flipkart.krystal.keka.rust.parse;
 
 import com.flipkart.krystal.keka.KekaLexer;
 import com.flipkart.krystal.keka.KekaParser;
-import com.flipkart.krystal.keka.KekaParser.Annotated_delegatable_logic_blockContext;
 import com.flipkart.krystal.keka.KekaParser.Annotated_logic_blockContext;
 import com.flipkart.krystal.keka.KekaParser.AnnotationContext;
 import com.flipkart.krystal.keka.KekaParser.Annotation_defContext;
@@ -38,6 +37,9 @@ import com.flipkart.krystal.keka.KekaParser.Input_declarationContext;
 import com.flipkart.krystal.keka.KekaParser.Inputs_declContext;
 import com.flipkart.krystal.keka.KekaParser.Inputs_listContext;
 import com.flipkart.krystal.keka.KekaParser.Keka_fileContext;
+import com.flipkart.krystal.keka.KekaParser.LambdaContext;
+import com.flipkart.krystal.keka.KekaParser.Lambda_bodyContext;
+import com.flipkart.krystal.keka.KekaParser.Lambda_inputContext;
 import com.flipkart.krystal.keka.KekaParser.Local_declarationContext;
 import com.flipkart.krystal.keka.KekaParser.Logic_blockContext;
 import com.flipkart.krystal.keka.KekaParser.Method_defContext;
@@ -60,6 +62,7 @@ import com.flipkart.krystal.keka.KekaParser.Union_variantContext;
 import com.flipkart.krystal.keka.KekaParser.Unnamed_facetContext;
 import com.flipkart.krystal.keka.KekaParser.Vajram_bodyContext;
 import com.flipkart.krystal.keka.KekaParser.Vajram_defContext;
+import com.flipkart.krystal.keka.KekaParser.Vajram_typeContext;
 import com.flipkart.krystal.keka.rust.ast.Accessor;
 import com.flipkart.krystal.keka.rust.ast.AnnotationDef;
 import com.flipkart.krystal.keka.rust.ast.AnnotationDefFile;
@@ -96,6 +99,7 @@ import org.antlr.v4.runtime.CommonTokenStream;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.RecognitionException;
 import org.antlr.v4.runtime.Recognizer;
+import org.antlr.v4.runtime.misc.Interval;
 import org.antlr.v4.runtime.tree.ParseTree;
 import org.antlr.v4.runtime.tree.TerminalNode;
 import org.jspecify.annotations.Nullable;
@@ -677,6 +681,9 @@ public final class AstBuilder {
 
   /** A type with no completion marker: only an optional {@code ?} (inputs and injections). */
   private TypeRef toNowType(NowTypeContext ctx) {
+    if (ctx.vajram_type() != null) {
+      return toVajramType(ctx.vajram_type());
+    }
     String name = typeName(ctx.non_param_type());
     boolean grouperType = isBareGrouper(ctx.non_param_type());
     List<TypeRef> typeArgs = ctx.nowType().stream().map(this::toNowType).toList();
@@ -726,6 +733,9 @@ public final class AstBuilder {
   }
 
   private TypeRef toType(TypeContext ctx) {
+    if (ctx.vajram_type() != null) {
+      return toVajramType(ctx.vajram_type());
+    }
     String name = typeName(ctx.non_param_type());
     boolean grouperType = isBareGrouper(ctx.non_param_type());
     List<TypeRef> typeArgs = ctx.type().stream().map(this::toType).toList();
@@ -739,6 +749,22 @@ public final class AstBuilder {
         suffix != null && suffix.LATER() != null,
         ctx.MUTATION() != null,
         toErrDomain(ctx.err_domain()));
+  }
+
+  /** The source text of {@code ctx}, with its original spacing. */
+  private static String sourceText(ParserRuleContext ctx) {
+    return ctx.getStart()
+        .getInputStream()
+        .getText(Interval.of(ctx.getStart().getStartIndex(), ctx.getStop().getStopIndex()));
+  }
+
+  /** The type of a lambda: {@code vj (u: User): bool}, or {@code *vj (...): T}. */
+  private TypeRef toVajramType(Vajram_typeContext ctx) {
+    List<TypeRef.VajramType.Input> inputs =
+        ctx.vajram_type_input().stream()
+            .map(input -> new TypeRef.VajramType.Input(input.ID().getText(), toType(input.type())))
+            .toList();
+    return TypeRef.ofVajram(inputs, toType(ctx.type()), ctx.MUTATION() != null);
   }
 
   /** A plain {@code #name} (this vajram's own generated type), not {@code vajram#name}. */
@@ -868,36 +894,70 @@ public final class AstBuilder {
   }
 
   private Expr.Call toFuncCall(Func_callContext ctx, boolean unused) {
-    List<Expr> args = ctx.param_list() == null ? List.of() : toArgs(ctx.param_list());
-    Expr.LambdaBody lambda =
-        ctx.annotated_logic_block() == null ? null : toLambdaBody(ctx.annotated_logic_block());
     return new Expr.Call(
-        ctx.ID().getText(), args, lambda, false, false, argNames(ctx.param_list()));
-  }
-
-  private Expr.LambdaBody toLambdaBody(Annotated_logic_blockContext ctx) {
-    LogicBlock block = toLogicBlock(ctx.logic_block());
-    return new Expr.LambdaBody(false, false, block.statements(), block.yield());
-  }
-
-  private Expr.LambdaBody toLambdaBody(Annotated_delegatable_logic_blockContext ctx) {
-    boolean soon = ctx.completion_time() != null && ctx.completion_time().SOON() != null;
-    boolean later = ctx.completion_time() != null && ctx.completion_time().LATER() != null;
-    LogicBlock block = toLogicBlock(ctx.logic_block());
-    return new Expr.LambdaBody(soon, later, block.statements(), block.yield());
+        ctx.ID().getText(), toArgs(ctx.param_list()), false, false, argNames(ctx.param_list()));
   }
 
   private Expr.Call toCall(Func_call_in_output_logicContext ctx, boolean isNew, boolean isSpecial) {
-    List<Expr> args = ctx.param_list() == null ? List.of() : toArgs(ctx.param_list());
-    Expr.LambdaBody lambda =
-        ctx.annotated_delegatable_logic_block() == null
-            ? null
-            : toLambdaBody(ctx.annotated_delegatable_logic_block());
     if (isSpecial) {
       checkGrouperName(ctx.ID().getText(), ctx);
     }
     return new Expr.Call(
-        ctx.ID().getText(), args, lambda, isNew, isSpecial, argNames(ctx.param_list()));
+        ctx.ID().getText(), toArgs(ctx.param_list()), isNew, isSpecial, argNames(ctx.param_list()));
+  }
+
+  /**
+   * A lambda. Its inputs shadow enclosing {@code isa} bindings of the same name inside its body. A
+   * written output type takes a block body.
+   */
+  private Expr toLambda(LambdaContext ctx) {
+    List<Expr.Lambda.Input> inputs = new ArrayList<>();
+    var list = ctx.lambda_inputs_or_body();
+    if (ctx.LPAREN() != null
+        && (ctx.lambda_body() == null || (list != null && list.expr() != null))) {
+      String inside = list == null ? "" : sourceText(list);
+      diagnostics.error(
+          loc(ctx),
+          "A '(' right after 'vj' opens the lambda's input list, which holds only input names (each"
+              + " with an optional type). To give the body in parentheses, write an empty input"
+              + " list first: 'vj () ("
+              + inside
+              + ")'");
+      return new Expr.Lambda(
+          List.of(), null, ctx.MUTATION() != null, new LogicBlock(List.of(), null), false);
+    }
+    if (list != null) {
+      for (Lambda_inputContext input : list.lambda_inputs().lambda_input()) {
+        inputs.add(
+            new Expr.Lambda.Input(
+                input.ID().getText(), input.type() == null ? null : toType(input.type())));
+      }
+    }
+    TypeRef output = ctx.type() == null ? null : toType(ctx.type());
+    Lambda_bodyContext body = ctx.lambda_body();
+    if (output != null && body.logic_block() == null) {
+      diagnostics.error(
+          loc(body),
+          "A lambda with a written output type takes a block body: write '{ "
+              + body.getText()
+              + " }'");
+    }
+    java.util.Map<String, String> scope = new java.util.HashMap<>();
+    inputs.forEach(input -> scope.put(input.name(), input.name()));
+    bindingScopes.push(scope);
+    try {
+      LogicBlock block =
+          body.logic_block() != null
+              ? toLogicBlock(body.logic_block())
+              : new LogicBlock(
+                  List.of(),
+                  new com.flipkart.krystal.keka.rust.ast.YieldStatement(
+                      List.of(toExpr(body.expr()))));
+      return new Expr.Lambda(
+          List.copyOf(inputs), output, ctx.MUTATION() != null, block, body.logic_block() != null);
+    } finally {
+      bindingScopes.pop();
+    }
   }
 
   private List<Expr> toArgs(Param_listContext ctx) {
@@ -1002,6 +1062,9 @@ public final class AstBuilder {
       if (ctx.array_expr() != null) {
         return new Expr.Array(ctx.array_expr().expr().stream().map(this::toExpr).toList());
       }
+      if (ctx.lambda() != null) {
+        return toLambda(ctx.lambda());
+      }
       diagnostics.error(loc(ctx), "Unrecognized primary expression: " + ctx.getText());
       return new Expr.VarUse(ctx.getText(), false);
     }
@@ -1021,6 +1084,9 @@ public final class AstBuilder {
       }
       if (ctx.NOT() != null) {
         return new Expr.Not(target);
+      }
+      if (ctx.NEG() != null) {
+        return new Expr.Neg(target);
       }
       if (ctx.accessor() != null && ctx.func_chain() != null) {
         return new Expr.ChainedCall(

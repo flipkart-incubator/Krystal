@@ -19,7 +19,7 @@ package com.flipkart.krystal.keka.samples.friends;
         userInfo.name(),
         friendInfos.responses()
           .filterPresent()
-          .map{_.userName()}
+          .map(vj (f) f.userName())
           .collect(joining(", "))
       )
 }

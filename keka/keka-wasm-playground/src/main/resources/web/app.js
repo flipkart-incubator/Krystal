@@ -11,7 +11,7 @@ let publicVajrams = [];
 let selectedSample;
 let playgroundOpened = false;
 const $ = (selector) => document.querySelector(selector);
-const KEYWORDS = 'and div else end eq err false from ge gt if impl import inject isa le lt model module mul new nil not or package permit private public rem same sub true type vj void';
+const KEYWORDS = 'and div else end eq err false from ge gt if impl import inject isa le lt model module mul neg new nil not or package permit private public rem same sub true type vj void';
 const DATATYPES = 'bool true false float32 float64 int128 int32 int64 string uint128 uint32 uint64';
 CodeMirror.defineSimpleMode('vajram', {
   start: [

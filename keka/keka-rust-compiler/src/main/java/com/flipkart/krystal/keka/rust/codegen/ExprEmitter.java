@@ -38,8 +38,6 @@ import org.jspecify.annotations.Nullable;
  *       trait in the bundled prelude.
  *   <li>{@code new Foo(args)} -&gt; {@code Foo::new(args)}
  *   <li>{@code #name(args)} -&gt; a call to a generated {@code <name>_key(args)} helper
- *   <li>the implicit lambda parameter {@code _} -&gt; renamed to {@code it} (Rust reserves {@code
- *       _} for a discard pattern, it cannot be referenced)
  * </ul>
  *
  * Anything this doesn't know how to map (e.g. Java stdlib idioms with no Rust equivalent) is still
@@ -327,6 +325,10 @@ public final class ExprEmitter {
           + "]";
     } else if (expr instanceof Expr.Not n) {
       return "!(" + emit(n.operand()) + ")";
+    } else if (expr instanceof Expr.Neg n) {
+      return "(-(" + emit(n.operand()) + "))";
+    } else if (expr instanceof Expr.Lambda lambda) {
+      return emitLambda(lambda);
     } else if (expr instanceof Expr.BinaryOp b) {
       String typed = emitTypedBinary(b);
       if (typed != null) {
@@ -360,7 +362,7 @@ public final class ExprEmitter {
       }
       return emit(c.target()) + connector(c.accessor()) + emitChain(c.call(), false);
     } else if (expr instanceof Expr.GrouperRef g) {
-      return identifier(g.name()) + "_key";
+      return g.name() + "_key";
     } else if (expr instanceof Expr.Call c) {
       return emitCall(c);
     } else if (expr instanceof Expr.FuncChain fc) {
@@ -876,8 +878,7 @@ public final class ExprEmitter {
     return call.accessor() == Accessor.DOT
         && call.call().calls().size() == 1
         && "first".equals(call.call().calls().get(0).name())
-        && call.call().calls().get(0).args().size() == 1
-        && call.call().calls().get(0).lambda() == null;
+        && call.call().calls().get(0).args().size() == 1;
   }
 
   /**
@@ -885,7 +886,7 @@ public final class ExprEmitter {
    * `let`-bound dependency results, lambda params) is already a bare local binding.
    */
   private String resolve(String name) {
-    String id = identifier(name);
+    String id = name;
     if (injectionNames.contains(name)) {
       return "_deps." + id + ".get()";
     }
@@ -977,7 +978,7 @@ public final class ExprEmitter {
       }
       String rust = TypeMapper.toRustValueType(input.type());
       fields
-          .append(identifier(input.name()))
+          .append(input.name())
           .append(": <_ as std::borrow::Borrow<")
           .append(rust)
           .append(">>::borrow(&(")
@@ -1009,7 +1010,6 @@ public final class ExprEmitter {
       callee = Naming.capitalize(call.name()) + "Key::new";
     } else if (call.isNew()
         && call.args().isEmpty()
-        && call.lambda() == null
         && symbolTable != null
         && symbolTable.model(call.name()) != null) {
       return emitNewModel(call.name(), List.of());
@@ -1018,17 +1018,27 @@ public final class ExprEmitter {
     } else {
       // A call's own name is a method/function name, not a variable reference - only bare
       // VarUse identifiers resolve against inputs/deps.
-      callee = identifier(call.name());
-    }
-    if (call.lambda() != null) {
-      return callee + "(|_it| " + emitLambdaBody(call.lambda()) + ")";
+      callee = call.name();
     }
     String args = call.args().stream().map(this::emit).reduce((a, b) -> a + ", " + b).orElse("");
     return callee + "(" + args + ")";
   }
 
-  private String emitLambdaBody(Expr.LambdaBody body) {
-    return "{ " + emitBlockBody(body.statements(), body.yield()) + " }";
+  /**
+   * A lambda as a Rust closure. Input and output types are left for {@code rustc} to infer from
+   * where the closure is used; a {@code *vj} lambda becomes an {@code FnMut} closure by inference.
+   */
+  private String emitLambda(Expr.Lambda lambda) {
+    String inputs =
+        lambda.inputs().stream()
+            .map(Expr.Lambda.Input::name)
+            .reduce((a, b) -> a + ", " + b)
+            .orElse("");
+    return "(|"
+        + inputs
+        + "| { "
+        + emitBlockBody(lambda.body().statements(), lambda.body().yield())
+        + " })";
   }
 
   /** Shared by lambda bodies and Vajram output logic blocks: statements, then a trailing value. */
@@ -1105,24 +1115,13 @@ public final class ExprEmitter {
 
   private String emitStatement(Statement statement) {
     if (statement instanceof Statement.Assign a) {
-      return "let "
-          + identifier(a.decl().name())
-          + " = "
-          + emitAs(a.value(), a.decl().type())
-          + ";";
+      return "let " + a.decl().name() + " = " + emitAs(a.value(), a.decl().type()) + ";";
     } else if (statement instanceof Statement.Expression e) {
       return emit(e.value()) + ";";
     } else if (statement instanceof Statement.Fail t) {
       return "return Err(" + emitFailure(t.value()) + ");";
     }
     throw new IllegalStateException("Unhandled statement kind: " + statement.getClass());
-  }
-
-  /**
-   * Rust reserves {@code _} as a discard pattern; keka's implicit lambda arg becomes {@code it}.
-   */
-  private static String identifier(String name) {
-    return "_".equals(name) ? "_it" : name;
   }
 
   private static String rustTypeName(String name) {

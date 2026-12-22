@@ -89,6 +89,10 @@ final class ExprWalker {
       array.elements().forEach(element -> walk(element, visitor));
     } else if (expr instanceof Expr.Not not) {
       walk(not.operand(), visitor);
+    } else if (expr instanceof Expr.Neg neg) {
+      walk(neg.operand(), visitor);
+    } else if (expr instanceof Expr.Lambda lambda) {
+      walk(lambda.body(), visitor);
     } else if (expr instanceof Expr.BinaryOp binary) {
       walk(binary.left(), visitor);
       walk(binary.right(), visitor);
@@ -103,12 +107,6 @@ final class ExprWalker {
       chain.calls().forEach(call -> walk(call, visitor));
     } else if (expr instanceof Expr.Call call) {
       call.args().forEach(argument -> walk(argument, visitor));
-      if (call.lambda() != null) {
-        walk(
-            call.lambda().statements(),
-            call.lambda().yield() == null ? List.of() : call.lambda().yield().values(),
-            visitor);
-      }
     } else if (expr instanceof Expr.NewModel newModel) {
       newModel.arguments().forEach(argument -> walk(argument.value(), visitor));
     } else if (expr instanceof Expr.If conditional) {

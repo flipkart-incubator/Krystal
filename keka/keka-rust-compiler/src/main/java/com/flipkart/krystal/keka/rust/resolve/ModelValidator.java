@@ -233,7 +233,7 @@ final class ModelValidator {
       if (rejectUnionConstruction(model, table, location, diagnostics)) {
         return;
       }
-      if (!call.args().isEmpty() || call.lambda() != null) {
+      if (!call.args().isEmpty()) {
         diagnostics.error(
             location,
             "Create model '"

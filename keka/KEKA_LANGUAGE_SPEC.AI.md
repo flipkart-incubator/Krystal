@@ -1208,13 +1208,14 @@ Operators are keywords, except `+`:
 | Kind       | Operators                         | Operands                                                        | Result         |
 |------------|-----------------------------------|-----------------------------------------------------------------|----------------|
 | Arithmetic | `+`, `sub`, `mul`, `div`, `rem`   | Two numbers of the same type. `+` also joins two strings.       | The same type  |
+| Negation   | `neg`                             | One number, written after it: `neg b`                           | The same type  |
 | Comparison | `eq`, `same`, `lt`, `le`, `gt`, `ge`, `isa` | `eq`, `same`: two values of the same type. `isa`: a union and one of its variants. The others: two numbers or two strings. | `bool` |
 | Boolean    | `and`, `or`, `not`                | `bool`. `and` and `or` evaluate their right operand only when needed. | `bool`   |
 
 * **`not` negates a comparison.** Written before a comparison operator, `not` negates its result: `5 not eq 6` means
   `not (5 eq 6)`, and `a not lt b` means `not (a lt b)`. There is no separate `neq`. Written before an expression,
   `not` negates a `bool`.
-* **Precedence**, from tightest to loosest: `not` before an expression; `mul`, `div`, `rem`; `+`, `sub`; `lt`, `le`,
+* **Precedence**, from tightest to loosest: `not` and `neg` before an expression; `mul`, `div`, `rem`; `+`, `sub`; `lt`, `le`,
   `gt`, `ge`; `isa`; `eq`, `same`; `and`; `or`. A `not` before a comparison operator binds with that operator.
 * **Division.** On integers, `div` truncates toward zero and `rem` takes the sign of the dividend. On floats, `div` is
   real division.
@@ -1487,16 +1488,36 @@ typed: List<User> = users.filter(vj (u: User): bool { u.age ge 18 });
 
 **Syntax.**
 
-* `vj (inputs) { body }`: a named vajram's declaration without the name. The output type may be written before the
-  body (`vj (u: User): bool { ... }`) and is otherwise inferred.
-* `vj { body }` takes no inputs. It is a function, unlike a bare block `{ ... }`, which runs where it is written.
-* `*vj` marks a lambda that mutates what it captures (see below).
-* Input types are inferred from where the lambda is used, and may be written. Parentheses are always written, even
-  for one input.
+```
+lambda = ["*"] "vj" [ "(" [ inputs ] ")" ] [ ":" type ] body
+inputs = input { "," input }
+input  = name [ ":" type ]
+body   = expression | block
+```
+
+* **Inputs** are always in parentheses, even one: `vj (x) x mul 2`, `vj (a, b) a + b`. With no inputs the parentheses
+  may be left out: `vj now()`, `vj { log(a); save(a) }`.
+* **A `(` right after `vj` always opens the input list**, with or without a space. A body that starts with `(` needs an
+  empty list first: `vj () (a + b)`. `vj (a + b)` is a compile error that suggests that form, and `vj (a) neg b` is the
+  input `a` with the body `neg b`.
+* **The body** is one expression or one block. Several statements need a block: `vj (x) { log(x); save(x) }`. An
+  expression body runs as far as an expression can, so a lambda binds loosest of all: `vj (a) a + b eq c` is
+  `vj (a) ((a + b) eq c)`. Line breaks do not end it; `,`, `;` and closing brackets do. `{` after the head always
+  starts a block, since Keka has no record literals.
+* **Types.** An input's type may be written, and is otherwise inferred from where the lambda is used:
+  `vj (a: int32, b) a + b`. A written output type follows the input list and takes a block body:
+  `vj (x: int32): int32 { x mul 2 }`; `vj (x: int32): int32 x mul 2` is a compile error. With no inputs, the
+  list may be left out before the output type too: `vj: int32 { a + b }` is `vj (): int32 { a + b }`.
+* `vj { body }` is a lambda, unlike a bare block `{ ... }`, which runs where it is written.
+* `*vj` marks a lambda that mutates what it captures (see below). A `*vj` lambda passed as a named argument,
+  `f(g = *vj (i) { ... })`, is the lambda, not a lend of it.
+* There is no `return`: the body's value is its expression, or its block's last expression.
 * The body is the lambda's output block. It is logic-block code: it is `now`, has no facets, and may call only `now` vajrams without effects, inline
   (see [Calling vajrams from logic blocks](#calling-vajrams-from-logic-blocks)). Its value is its last expression.
 
-**Function types** are written like a lambda's declaration: `vj (u: User): bool`, `*vj (row: Row, index: int32): void`.
+**Function types** are written like a lambda's head without a body, every input named and typed and the output type
+required: `vj (u: User): bool`, `*vj (row: Row, index: int32): void`, `vj (): Instant`. A function type may return
+another: `vj (x: int32): vj (y: int32): int32`.
 
 * A function value is always called by position, so its inputs are separated by `,`: `pred(u)`, `onRow(r, i)`. The
   names in a function type document the inputs; a lambda chooses its own names for them.

@@ -532,6 +532,8 @@ final class OwnershipValidator {
       result.addAll(array.elements());
     } else if (expr instanceof Expr.Not not) {
       result.add(not.operand());
+    } else if (expr instanceof Expr.Neg neg) {
+      result.add(neg.operand());
     } else if (expr instanceof Expr.BinaryOp binary) {
       result.add(binary.left());
       result.add(binary.right());

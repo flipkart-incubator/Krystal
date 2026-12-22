@@ -186,6 +186,9 @@ public final class MethodDesugarer {
   /** The model's field names, read by name inside its methods. */
   private Set<String> fields = Set.of();
 
+  /** The inputs of the lambdas being rewritten, innermost first: they shadow the model's fields. */
+  private final java.util.ArrayDeque<Set<String>> lambdaInputs = new java.util.ArrayDeque<>();
+
   private static Set<String> fieldNames(ModelDef model) {
     Set<String> names = new java.util.HashSet<>();
     model.fields().forEach(field -> names.add(field.name()));
@@ -308,8 +311,7 @@ public final class MethodDesugarer {
   private @Nullable DependencyInvocation asInvocation(Expr value, SourceLocation at) {
     if (!(value instanceof Expr.FuncChain chain)
         || chain.calls().size() != 1
-        || !isMethodCall(chain.calls().get(0))
-        || chain.calls().get(0).lambda() != null) {
+        || !isMethodCall(chain.calls().get(0))) {
       return null;
     }
     Expr.Call call = chain.calls().get(0);
@@ -376,7 +378,9 @@ public final class MethodDesugarer {
 
   private Expr rewrite(Expr expr) {
     if (expr instanceof Expr.VarUse use) {
-      if (fields.contains(use.name()) && lookup(use.name(), true) == null) {
+      if (fields.contains(use.name())
+          && lookup(use.name(), true) == null
+          && lambdaInputs.stream().noneMatch(inputs -> inputs.contains(use.name()))) {
         if (use.errableSuffix()) {
           diagnostics.error(
               location,
@@ -395,6 +399,23 @@ public final class MethodDesugarer {
       return new Expr.Array(array.elements().stream().map(this::rewrite).toList());
     } else if (expr instanceof Expr.Not not) {
       return new Expr.Not(rewrite(not.operand()));
+    } else if (expr instanceof Expr.Neg neg) {
+      return new Expr.Neg(rewrite(neg.operand()));
+    } else if (expr instanceof Expr.Lambda lambda) {
+      lambdaInputs.push(
+          lambda.inputs().stream()
+              .map(Expr.Lambda.Input::name)
+              .collect(java.util.stream.Collectors.toSet()));
+      try {
+        return new Expr.Lambda(
+            lambda.inputs(),
+            lambda.output(),
+            lambda.mutating(),
+            rewrite(lambda.body()),
+            lambda.blockBody());
+      } finally {
+        lambdaInputs.pop();
+      }
     } else if (expr instanceof Expr.BinaryOp binary) {
       return new Expr.BinaryOp(rewrite(binary.left()), binary.operator(), rewrite(binary.right()));
     } else if (expr instanceof Expr.MethodRef reference) {
@@ -411,7 +432,6 @@ public final class MethodDesugarer {
       return new Expr.Call(
           call.name(),
           call.args().stream().map(this::rewrite).toList(),
-          call.lambda() == null ? null : rewrite(call.lambda()),
           call.isNew(),
           call.isSpecial(),
           call.argNames());
@@ -430,11 +450,6 @@ public final class MethodDesugarer {
           rewrite(test.subject()), test.variant(), test.binding(), test.negated());
     }
     return expr;
-  }
-
-  private Expr.LambdaBody rewrite(Expr.LambdaBody lambda) {
-    LogicBlock block = rewrite(new LogicBlock(lambda.statements(), lambda.yield()));
-    return new Expr.LambdaBody(lambda.soon(), lambda.later(), block.statements(), block.yield());
   }
 
   private Expr rewriteIf(Expr.If conditional) {
@@ -556,8 +571,7 @@ public final class MethodDesugarer {
                 + "(name = value; ...)'");
       }
     }
-    return new Expr.Call(
-        vajramName, List.copyOf(args), call.lambda(), false, false, List.copyOf(argNames));
+    return new Expr.Call(vajramName, List.copyOf(args), false, false, List.copyOf(argNames));
   }
 
   /** The declared type of a name, or of a field read through one; null when not known. */

@@ -12,12 +12,12 @@ vj getFriendsOfUser
     svcClient.getFriendsIds(
         new FriendServiceRequest(
             #batch().stream()
-                .map{_.userId()}
+                .map(vj (b) b.userId())
                 .toSet()))
       ~?.results()
       ~? default(List.of())
       ~ .stream()
-      ~ .toMap {
-          new #batch(_.userId()), _.friendIds()}
+      ~ .toMap(vj (f) {
+          new #batch(f.userId()), f.friendIds() })
   }
 }

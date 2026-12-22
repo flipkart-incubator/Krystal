@@ -235,6 +235,10 @@ public final class ExprTypes {
     if (expr instanceof Expr.BoolLiteral || expr instanceof Expr.Not) {
       return TypeRef.simple("bool");
     }
+    if (expr instanceof Expr.Neg neg) {
+      TypeRef operand = typeOf(neg.operand());
+      return isNumeric(operand) ? operand : null;
+    }
     if (expr instanceof Expr.BinaryOp binary) {
       return typeOfBinary(binary);
     }
