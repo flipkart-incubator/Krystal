@@ -182,8 +182,9 @@ type
     ;
 
 // The type of a lambda: its head without a body, `vj (u: User): bool`. Inputs are named and typed, and
-// the output type is required. `*vj` is the type of a lambda that mutates what it captures.
-vajram_type: MUTATION? VJ LPAREN (vajram_type_input (COMMA vajram_type_input)* COMMA?)? RPAREN COLON type;
+// the output type is required. With no inputs the list may be left out: `vj: Instant`. `*vj` is the
+// type of a lambda that mutates what it captures.
+vajram_type: MUTATION? VJ (LPAREN (vajram_type_input (COMMA vajram_type_input)* COMMA?)? RPAREN)? COLON type;
 
 vajram_type_input: ID COLON type;
 

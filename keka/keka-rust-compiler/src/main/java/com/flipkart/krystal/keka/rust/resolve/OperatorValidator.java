@@ -25,11 +25,15 @@ final class OperatorValidator {
   private final Diagnostics diagnostics;
   private final ExprTypes types;
 
+  /** Expressions in lambda bodies: their overflow is the lambda's (checked by LambdaValidator). */
+  private final java.util.Set<Expr> insideLambdas;
+
   private OperatorValidator(VajramFile file, SymbolTable table, Diagnostics diagnostics) {
     this.file = file;
     this.table = table;
     this.diagnostics = diagnostics;
     this.types = new ExprTypes(table, file);
+    this.insideLambdas = ExprWalker.insideLambdas(file.vajram());
   }
 
   static void validate(List<VajramFile> files, SymbolTable table, Diagnostics diagnostics) {
@@ -106,6 +110,12 @@ final class OperatorValidator {
     }
     TypeRef left = operands[0];
     TypeRef right = operands[1];
+    if ((binary.operator().equals("==") || binary.operator().equals("same"))
+        && ((left != null && left.vajramType() != null)
+            || (right != null && right.vajramType() != null))) {
+      diagnostics.error(location, "Function values cannot be compared with '" + keyword + "'");
+      return;
+    }
     if (left == null || right == null) {
       return; // not known to Keka: the target compiler checks it
     }
@@ -143,7 +153,7 @@ final class OperatorValidator {
             && (binary.operator().equals("+")
                 || binary.operator().equals("-")
                 || binary.operator().equals("*"));
-    if (overflows) {
+    if (overflows && !insideLambdas.contains(binary)) {
       if (site == Site.RESOLVER) {
         diagnostics.error(
             location,
@@ -206,7 +216,19 @@ final class OperatorValidator {
     };
   }
 
-  private static String describe(TypeRef type) {
+  /** A type as written: {@code List<string>}, {@code User?}, {@code *vj (n: int32): int32}. */
+  static String describe(TypeRef type) {
+    if (type.vajramType() != null) {
+      StringBuilder sb = new StringBuilder(type.mutable() ? "*vj (" : "vj (");
+      var inputs = type.vajramType().inputs();
+      for (int i = 0; i < inputs.size(); i++) {
+        sb.append(i == 0 ? "" : ", ")
+            .append(inputs.get(i).name())
+            .append(": ")
+            .append(describe(inputs.get(i).type()));
+      }
+      return sb.append("): ").append(describe(type.vajramType().output())).toString();
+    }
     StringBuilder sb = new StringBuilder(type.name());
     if (!type.typeArgs().isEmpty()) {
       sb.append('<');

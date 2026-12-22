@@ -186,9 +186,6 @@ public final class MethodDesugarer {
   /** The model's field names, read by name inside its methods. */
   private Set<String> fields = Set.of();
 
-  /** The inputs of the lambdas being rewritten, innermost first: they shadow the model's fields. */
-  private final java.util.ArrayDeque<Set<String>> lambdaInputs = new java.util.ArrayDeque<>();
-
   private static Set<String> fieldNames(ModelDef model) {
     Set<String> names = new java.util.HashSet<>();
     model.fields().forEach(field -> names.add(field.name()));
@@ -378,9 +375,7 @@ public final class MethodDesugarer {
 
   private Expr rewrite(Expr expr) {
     if (expr instanceof Expr.VarUse use) {
-      if (fields.contains(use.name())
-          && lookup(use.name(), true) == null
-          && lambdaInputs.stream().noneMatch(inputs -> inputs.contains(use.name()))) {
+      if (fields.contains(use.name()) && lookup(use.name(), true) == null) {
         if (use.errableSuffix()) {
           diagnostics.error(
               location,
@@ -402,20 +397,13 @@ public final class MethodDesugarer {
     } else if (expr instanceof Expr.Neg neg) {
       return new Expr.Neg(rewrite(neg.operand()));
     } else if (expr instanceof Expr.Lambda lambda) {
-      lambdaInputs.push(
-          lambda.inputs().stream()
-              .map(Expr.Lambda.Input::name)
-              .collect(java.util.stream.Collectors.toSet()));
-      try {
-        return new Expr.Lambda(
-            lambda.inputs(),
-            lambda.output(),
-            lambda.mutating(),
-            rewrite(lambda.body()),
-            lambda.blockBody());
-      } finally {
-        lambdaInputs.pop();
-      }
+      // Lambda inputs have unique names, so they never read as fields.
+      return new Expr.Lambda(
+          lambda.inputs(),
+          lambda.output(),
+          lambda.mutating(),
+          rewrite(lambda.body()),
+          lambda.blockBody());
     } else if (expr instanceof Expr.BinaryOp binary) {
       return new Expr.BinaryOp(rewrite(binary.left()), binary.operator(), rewrite(binary.right()));
     } else if (expr instanceof Expr.MethodRef reference) {

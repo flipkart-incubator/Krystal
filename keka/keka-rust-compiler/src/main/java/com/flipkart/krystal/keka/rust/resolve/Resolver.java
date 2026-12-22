@@ -48,6 +48,7 @@ public final class Resolver {
     DomainValidator.validate(files, table, diagnostics);
     EffectValidator.validate(files, table, diagnostics);
     InlineCallValidator.validate(files, table, diagnostics);
+    LambdaValidator.validate(files, table, diagnostics);
     for (VajramFile file : files) {
       VajramDef vajram = file.vajram();
       Map<String, Boolean> facetFanout = new HashMap<>();

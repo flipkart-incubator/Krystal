@@ -1249,7 +1249,7 @@ vj addMoney(a: Money, b: Money): Money? { ... }   // errable: the currencies may
 * Built-in types have built-in operator vajrams, found by the same rule. The compiler lowers them directly to the
   target's operators, so they cost nothing over a native operator.
 * `same` and `isa` are built in and cannot be declared. `eq` can: see [Equality](#equality-same-and-eq).
-* Operator names: `add`, `sub`, `mul`, `div`, `rem`, `lt`, `le`, `gt`, `ge`, `eq`, `hash`. `and`, `or` and `not` are
+* Operator names: `add`, `sub`, `mul`, `div`, `rem`, `neg`, `lt`, `le`, `gt`, `ge`, `eq`, `hash`. `and`, `or` and `not` are
   only defined for `bool`.
 
 #### Equality: `same` and `eq`
@@ -1516,8 +1516,9 @@ body   = expression | block
   (see [Calling vajrams from logic blocks](#calling-vajrams-from-logic-blocks)). Its value is its last expression.
 
 **Function types** are written like a lambda's head without a body, every input named and typed and the output type
-required: `vj (u: User): bool`, `*vj (row: Row, index: int32): void`, `vj (): Instant`. A function type may return
-another: `vj (x: int32): vj (y: int32): int32`.
+required: `vj (u: User): bool`, `*vj (row: Row, index: int32): void`, `vj (): Instant`. With no inputs the list may
+be left out, as for a lambda: `vj: Instant` is `vj (): Instant`. A function type may return another:
+`vj (x: int32): vj (y: int32): int32`.
 
 * A function value is always called by position, so its inputs are separated by `,`: `pred(u)`, `onRow(r, i)`. The
   names in a function type document the inputs; a lambda chooses its own names for them.
@@ -1546,6 +1547,10 @@ another: `vj (x: int32): vj (y: int32): int32`.
   mutates nothing. A `*vj` value where a `vj` one is expected is a compile error.
 * **Errable lambdas.** A lambda's output may be errable, written `vj (id: string): User? { ... }` or inferred, and
   its body may fail with `err`, as any `now` vajram's output block may.
+* **A lambda's errors are its own.** A lambda runs where it is called, so what its body can fail with (an `err`, or
+  integer `+`, `sub` or `mul`, which [can overflow](#failure)) makes the lambda's output errable, never the vajram
+  that writes it: `apply(f = vj (n) n mul 2)` needs `f: vj (n: int32): int32?`. A lambda nested in the body has its
+  own errors: in `vj (x) vj (y) x + y`, only the inner lambda can fail.
 * Inside the body, a lambda's inputs shadow names of the enclosing code.
 * Function values cannot be compared: `eq` and `same` on them are compile errors. A call that receives a function value
   is never deduped or cached, and never crosses a process boundary or `~~`.

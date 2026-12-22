@@ -50,8 +50,17 @@ public sealed interface Expr {
       boolean blockBody)
       implements Expr {
 
-    /** An input of a lambda; {@code type} is null when it is left to be inferred. */
-    public record Input(String name, @Nullable TypeRef type) {}
+    /**
+     * An input of a lambda; {@code type} is null when it is left to be inferred. {@code name} is
+     * unique within the compilation ({@code x__3}); {@link #writtenName} is the name in the source.
+     */
+    public record Input(String name, @Nullable TypeRef type) {
+
+      public String writtenName() {
+        int marker = name.lastIndexOf("__");
+        return marker < 0 ? name : name.substring(0, marker);
+      }
+    }
   }
 
   /** {@code left + right} or {@code left == right}. */

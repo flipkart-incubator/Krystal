@@ -907,8 +907,9 @@ public final class AstBuilder {
   }
 
   /**
-   * A lambda. Its inputs shadow enclosing {@code isa} bindings of the same name inside its body. A
-   * written output type takes a block body.
+   * A lambda. Its inputs are renamed to names unique within the compilation, as {@code isa}
+   * bindings are, so that later passes (which do not track scopes) can type them and they shadow
+   * enclosing names inside the body. A written output type takes a block body.
    */
   private Expr toLambda(LambdaContext ctx) {
     List<Expr.Lambda.Input> inputs = new ArrayList<>();
@@ -926,11 +927,13 @@ public final class AstBuilder {
       return new Expr.Lambda(
           List.of(), null, ctx.MUTATION() != null, new LogicBlock(List.of(), null), false);
     }
+    java.util.Map<String, String> scope = new java.util.HashMap<>();
     if (list != null) {
       for (Lambda_inputContext input : list.lambda_inputs().lambda_input()) {
+        String unique = uniqueBinding(input.ID().getText());
+        scope.put(input.ID().getText(), unique);
         inputs.add(
-            new Expr.Lambda.Input(
-                input.ID().getText(), input.type() == null ? null : toType(input.type())));
+            new Expr.Lambda.Input(unique, input.type() == null ? null : toType(input.type())));
       }
     }
     TypeRef output = ctx.type() == null ? null : toType(ctx.type());
@@ -942,8 +945,6 @@ public final class AstBuilder {
               + body.getText()
               + " }'");
     }
-    java.util.Map<String, String> scope = new java.util.HashMap<>();
-    inputs.forEach(input -> scope.put(input.name(), input.name()));
     bindingScopes.push(scope);
     try {
       LogicBlock block =

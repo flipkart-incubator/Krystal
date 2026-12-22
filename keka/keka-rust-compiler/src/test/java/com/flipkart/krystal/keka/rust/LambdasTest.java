@@ -216,7 +216,7 @@ class LambdasTest {
                 """
                 package test;
                 vj apply(x: int32; f: vj (n: int32): int32; g: *vj (i: Item): void;
-                    h: vj (): vj (y: int32): int32): int32 {
+                    h: vj (): vj (y: int32): int32; k: vj: int32): int32 {
                   { x }
                 }
                 """);
@@ -225,28 +225,154 @@ class LambdasTest {
     assertThat(showType(inputs.get(1).type())).isEqualTo("vj(n: int32): int32");
     assertThat(showType(inputs.get(2).type())).isEqualTo("*vj(i: Item): void");
     assertThat(showType(inputs.get(3).type())).isEqualTo("vj(): vj(y: int32): int32");
+    assertThat(showType(inputs.get(4).type())).isEqualTo("vj(): int32");
   }
 
   // ---------------------------------------------------------------------------------------------
   // Through the resolver
 
-  @Test
-  void lambdasPassTheResolver() {
+  // ---------------------------------------------------------------------------------------------
+  // Typing
+
+  private static final String CALLEES =
+      """
+      package test;
+      `val model Card(number: string)
+      `val model Upi(vpa: string)
+      `val `union model Payment { Card; Upi; }
+      err Negative()
+      vj apply(x: int32; f: vj (n: int32): int32): int32 { { x } }
+      vj applyMut(x: int32; f: *vj (n: int32): int32): int32 { { x } }
+      vj applyErrable(x: int32; f: vj (n: int32): int32?): int32 { { x } }
+      vj pay(p: Payment; f: vj (p: Payment): string): string { { "" } }
+      vj pick(f: vj (n: int64): Payment): string { { "" } }
+      """;
+
+  /** The diagnostics of a vajram {@code v(a: int32; p: Payment)} whose body is {@code body}. */
+  private static String typing(String body) {
     Diagnostics diagnostics = new Diagnostics();
     var parsed =
         new AstBuilder(diagnostics)
             .buildSource(
-                Path.of("resolve.keka"),
-                """
-                package test;
-                vj v(s: string; a: int64): string {
-                  { s.apply(vj (x) x + a, vj (y: int64): int64 { neg y }) }
-                }
-                """);
+                Path.of("typing.keka"),
+                CALLEES + "vj v(a: int32; p: Payment): string {\n" + body + "\n  { \"\" }\n}\n");
     var vajrams = MethodDesugarer.desugar(parsed.vajrams(), parsed.models(), diagnostics);
     var table = SymbolTable.build(vajrams, parsed.annotationDefs(), parsed.models(), diagnostics);
     Resolver.validate(vajrams, table, diagnostics);
-    assertThat(diagnostics.all()).isEmpty();
+    return diagnostics.all().toString();
+  }
+
+  @Test
+  void acceptsWellTypedLambdas() {
+    for (String body :
+        List.of(
+            "d: vj (n: int32): int32 = vj (n) n;",
+            "r: int32 = apply(x = a; f = vj (n) a);",
+            "r: int32 = apply(x = a; f = vj (n: int32): int32 { n });",
+            "r: int32 = apply(x = a; f = vj (n) 5);",
+            "r: int32 = applyMut(x = a; f = vj (n) n);",
+            "r: int32 = applyMut(x = a; f = *vj (n) n);",
+            "r: int32 = applyErrable(x = a; f = vj (n) { err new Negative(); });",
+            "r: int32 = applyErrable(x = a; f = vj (n) n);",
+            "r: int32 = applyErrable(x = a; f = vj (n: int32): int32? { n });",
+            "g: vj (x: int32): vj (y: int32): int32 = vj (x) vj (y) x;",
+            "s: string = pay(p = p; f = vj (q) if (q isa c: Card) { c.number } else { \"\" });",
+            "d: vj (n: int32): int32 = vj (a) a;",
+            "t: vj: int32 = vj: int32 { a };",
+            "t: vj: int32 = vj a;",
+            // Integer arithmetic makes a lambda errable, not the vajram that writes it.
+            "r: int32 = applyErrable(x = a; f = vj (n) n mul 2);",
+            "d: vj (n: int32): int32? = vj (n) n mul 2;",
+            "g: vj (x: int32): vj (y: int32): int32? = vj (x) vj (y) x + y;")) {
+      assertThat(typing(body)).as(body).isEqualTo("[]");
+    }
+  }
+
+  @Test
+  void rejectsAnInputWithNoType() {
+    assertThat(typing("x: string = \"t\".apply(vj (y) y);"))
+        .contains("Lambda input 'y' has no type: write it ('vj (y: Type) ...')");
+  }
+
+  @Test
+  void rejectsAWrongNumberOfInputs() {
+    assertThat(typing("r: int32 = apply(x = a; f = vj (n, m) n);"))
+        .contains("This lambda takes 2 inputs, but 'vj (n: int32): int32' is expected here");
+  }
+
+  @Test
+  void typesMustMatchExactly() {
+    assertThat(typing("r: int32 = apply(x = a; f = vj (n: int64) 1);"))
+        .contains("Lambda input 'n' is written 'int64', but 'vj (n: int32): int32' is expected");
+    assertThat(typing("r: int32 = apply(x = a; f = vj (n: int32): int64 { 1 });"))
+        .contains("This lambda's output is written 'int64'");
+    // A variant does not stand in for its union, in either direction.
+    assertThat(typing("s: string = pay(p = p; f = vj (c: Card) c.number);"))
+        .contains("Lambda input 'c' is written 'Card'");
+    assertThat(typing("s: string = pick(f = vj (n: int64): Card { new Card(number = \"1\") });"))
+        .contains("This lambda's output is written 'Card'");
+  }
+
+  @Test
+  void bodyMustFitTheOutput() {
+    assertThat(typing("r: int32 = apply(x = a; f = vj (n) \"text\");"))
+        .contains("This lambda gives 'string', but its output is 'int32'");
+    assertThat(typing("d: vj (n: int32): int32 = vj (n: int32): int32 { \"text\" };"))
+        .contains("This lambda gives 'string', but its output is 'int32'");
+  }
+
+  @Test
+  void bodyMayGiveAVariantForAUnionOutput() {
+    assertThat(typing("s: string = pick(f = vj (n) new Card(number = \"1\"));")).isEqualTo("[]");
+  }
+
+  @Test
+  void rejectsAMutatingLambdaWhereAPlainOneIsExpected() {
+    assertThat(typing("r: int32 = apply(x = a; f = *vj (n) n);"))
+        .contains("A '*vj' lambda mutates what it captures, so it cannot be given where");
+  }
+
+  @Test
+  void aFailingLambdaNeedsAnErrableOutput() {
+    assertThat(typing("r: int32 = apply(x = a; f = vj (n) { err new Negative(); });"))
+        .contains(
+            "This lambda can fail (it has an 'err' statement), so its output must be errable:"
+                + " 'int32?'");
+  }
+
+  @Test
+  void aLambdaThatCanOverflowNeedsAnErrableOutput() {
+    assertThat(typing("r: int32 = apply(x = a; f = vj (n) n mul 2);"))
+        .contains(
+            "This lambda can fail (integer 'mul' can overflow), so its output must be errable:"
+                + " 'int32?'")
+        .doesNotContain("vajram 'v' must be errable")
+        .doesNotContain("rather than in a resolver");
+    // The inner lambda overflows; the outer one only gives it.
+    assertThat(typing("g: vj (x: int32): vj (y: int32): int32 = vj (x) vj (y) x + y;"))
+        .contains("This lambda can fail (integer '+' can overflow)")
+        .doesNotContain("vajram 'v' must be errable");
+  }
+
+  @Test
+  void anErrInsideAnIfMakesALambdaFail() {
+    assertThat(
+            typing(
+                "r: int32 = apply(x = a; f = vj (n) if (n lt 0) { err new Negative(); } else { n"
+                    + " });"))
+        .contains("This lambda can fail (it has an 'err' statement)");
+  }
+
+  @Test
+  void rejectsALambdaWhereAValueIsExpected() {
+    assertThat(typing("d: int32 = vj (n: int32) n;"))
+        .contains("A lambda is given where 'int32' is expected");
+  }
+
+  @Test
+  void functionValuesCannotBeCompared() {
+    assertThat(typing("d: vj (n: int32): int32 = vj (n) n;\n  b: bool = d eq d;"))
+        .contains("Function values cannot be compared with 'eq'");
   }
 
   @Test
@@ -279,8 +405,8 @@ class LambdasTest {
               .map(
                   input ->
                       input.type() == null
-                          ? input.name()
-                          : input.name() + ": " + showType(input.type()))
+                          ? input.writtenName()
+                          : input.writtenName() + ": " + showType(input.type()))
               .collect(Collectors.joining(", "));
       return (lambda.mutating() ? "*" : "")
           + "vj("
@@ -291,7 +417,7 @@ class LambdasTest {
               ? showBlock(lambda.body())
               : "[" + show(lambda.body().yield().values().get(0)) + "]");
     } else if (expr instanceof Expr.VarUse use) {
-      return use.name();
+      return use.name().replaceAll("__\\d+$", ""); // lambda inputs have unique names
     } else if (expr instanceof Expr.IntLiteral literal) {
       return literal.text();
     } else if (expr instanceof Expr.Neg neg) {

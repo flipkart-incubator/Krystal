@@ -231,6 +231,10 @@ final class OwnershipValidator {
         }
         Expr value = stat.values().get(index);
         boolean marked = stat.isMutableBorrow(index);
+        if (mutableBorrow && !marked && value instanceof Expr.Lambda) {
+          // A lambda written at the call is a new value, passed as it is (no lend to mark).
+          continue;
+        }
         if (mutableBorrow && !marked) {
           diagnostics.error(
               invocation.location(),

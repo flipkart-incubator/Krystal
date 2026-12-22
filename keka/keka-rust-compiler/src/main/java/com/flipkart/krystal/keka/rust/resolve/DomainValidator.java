@@ -743,8 +743,19 @@ final class DomainValidator {
     forEachExprWithLocation(file, (expr, location) -> visitor.accept(expr));
   }
 
+  /**
+   * Every expression of the vajram, except those in lambda bodies: a lambda runs where it is
+   * called, so its errors are its own (see LambdaValidator), not the vajram's.
+   */
   private static void forEachExprWithLocation(
-      VajramFile file, java.util.function.BiConsumer<Expr, SourceLocation> visitor) {
+      VajramFile file, java.util.function.BiConsumer<Expr, SourceLocation> outer) {
+    Set<Expr> insideLambdas = ExprWalker.insideLambdas(file.vajram());
+    java.util.function.BiConsumer<Expr, SourceLocation> visitor =
+        (expr, location) -> {
+          if (!insideLambdas.contains(expr)) {
+            outer.accept(expr, location);
+          }
+        };
     for (ComputedFacet facet : file.vajram().computedFacets()) {
       if (facet instanceof Field field) {
         ExprWalker.walk(field.value(), expr -> visitor.accept(expr, field.location()));

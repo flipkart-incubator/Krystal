@@ -11,12 +11,49 @@ import com.flipkart.krystal.keka.rust.ast.OutputBlock;
 import com.flipkart.krystal.keka.rust.ast.Statement;
 import com.flipkart.krystal.keka.rust.ast.VajramDef;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /** Visits every expression, at any depth, in a vajram's facets and output block. */
 final class ExprWalker {
 
   private ExprWalker() {}
+
+  /**
+   * Every expression inside the body of a lambda in {@code vajram}, at any depth. A lambda runs
+   * where it is called, so the errors of its body are its own, not those of the vajram that writes
+   * it.
+   */
+  static Set<Expr> insideLambdas(VajramDef vajram) {
+    Set<Expr> inside = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    walk(
+        vajram,
+        expr -> {
+          if (expr instanceof Expr.Lambda lambda && !inside.contains(lambda)) {
+            walk(lambda.body(), inside::add);
+          }
+        });
+    return inside;
+  }
+
+  /**
+   * Every expression in a lambda's body that runs as part of it: not those inside lambdas nested in
+   * it, which are lambdas of their own.
+   */
+  static void walkLambdaBody(Expr.Lambda lambda, Consumer<Expr> visitor) {
+    Set<Expr> nested = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    walk(
+        lambda.body(),
+        expr -> {
+          if (nested.contains(expr)) {
+            return;
+          }
+          if (expr instanceof Expr.Lambda inner) {
+            walk(inner.body(), nested::add);
+          }
+          visitor.accept(expr);
+        });
+  }
 
   static void walk(VajramDef vajram, Consumer<Expr> visitor) {
     for (ComputedFacet facet : vajram.computedFacets()) {
