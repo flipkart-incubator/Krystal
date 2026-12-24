@@ -61,6 +61,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.stream.LongStream;
 import java.util.stream.Stream;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.junit.jupiter.api.AfterAll;
@@ -1090,6 +1091,90 @@ class SqlTraitIntegrationTest {
             });
   }
 
+  // ─── SELECT without a filter (no WHERE clause) ───────────────────────────────
+
+  @Test
+  void getAllOrders_returnsOrdersOfAllUsers() {
+    CompletableFuture<List<OrderInfo>> future;
+    try (VajramKryonExecutor executor = createExecutor("getAllOrders")) {
+      future =
+          executor.execute(
+              GetAllOrders_Req._builder()._build(),
+              VajramExecutionConfig.builder().executionId("getAllOrders_exec").build());
+    }
+    assertThat(future)
+        .succeedsWithin(TIMEOUT)
+        .satisfies(
+            orders ->
+                assertThat(orders)
+                    .extracting(OrderInfo::orderId)
+                    .containsExactlyInAnyOrderElementsOf(seededOrderIds()));
+  }
+
+  @Test
+  void getAllOrdersWithItems_returnsOrdersOfAllUsersWithItems() {
+    CompletableFuture<List<OrderWithItems>> future;
+    try (VajramKryonExecutor executor = createExecutor("getAllOrdersWithItems")) {
+      future =
+          executor.execute(
+              GetAllOrdersWithItems_Req._builder()._build(),
+              VajramExecutionConfig.builder().executionId("getAllOrdersWithItems_exec").build());
+    }
+    assertThat(future)
+        .succeedsWithin(TIMEOUT)
+        .satisfies(
+            orders -> {
+              assertThat(orders)
+                  .extracting(OrderWithItems::orderId)
+                  .containsExactlyInAnyOrderElementsOf(seededOrderIds());
+              assertThat(orders).allSatisfy(o -> assertThat(o.orderItems()).hasSize(5));
+            });
+  }
+
+  @Test
+  void getRecentOrders_respectsOrderAndLimit() {
+    CompletableFuture<List<OrderInfo>> future;
+    try (VajramKryonExecutor executor = createExecutor("getRecentOrders")) {
+      future =
+          executor.execute(
+              GetRecentOrders_Req._builder()._build(),
+              VajramExecutionConfig.builder().executionId("getRecentOrders_exec").build());
+    }
+    // Babu's orders 26..30 have order times 7000..11000. Alisha's latest order time is 6000.
+    assertThat(future)
+        .succeedsWithin(TIMEOUT)
+        .satisfies(
+            orders ->
+                assertThat(orders)
+                    .extracting(OrderInfo::orderId)
+                    .containsExactly(30L, 29L, 28L, 27L, 26L));
+  }
+
+  @Test
+  void getRecentOrdersWithItems_limitsOrdersAndNotJoinedRows() {
+    CompletableFuture<List<OrderWithItems>> future;
+    try (VajramKryonExecutor executor = createExecutor("getRecentOrdersWithItems")) {
+      future =
+          executor.execute(
+              GetRecentOrdersWithItems_Req._builder()._build(),
+              VajramExecutionConfig.builder().executionId("getRecentOrdersWithItems_exec").build());
+    }
+    assertThat(future)
+        .succeedsWithin(TIMEOUT)
+        .satisfies(
+            orders -> {
+              assertThat(orders).extracting(OrderWithItems::orderId).containsExactly(30L, 29L, 28L);
+              assertThat(orders).allSatisfy(o -> assertThat(o.orderItems()).hasSize(5));
+            });
+  }
+
+  /** Ids of the orders inserted in {@link #beforeAll()}: 10..15 for Alisha, 20..30 for Babu. */
+  private static List<Long> seededOrderIds() {
+    return LongStream.concat(LongStream.rangeClosed(10, 15), LongStream.rangeClosed(20, 30))
+        .boxed()
+        .toList();
+  }
+
   // ─── InsertUser ──────────────────────────────────────────────────────────────
 
   @Test
@@ -1456,6 +1541,14 @@ class SqlTraitIntegrationTest {
     traitBinder
         .bindTrait(GetOrdersByTimeInRange_Req.class)
         .to(GetOrdersByTimeInRange_VertxSql_Req.class);
+    traitBinder.bindTrait(GetAllOrders_Req.class).to(GetAllOrders_VertxSql_Req.class);
+    traitBinder
+        .bindTrait(GetAllOrdersWithItems_Req.class)
+        .to(GetAllOrdersWithItems_VertxSql_Req.class);
+    traitBinder.bindTrait(GetRecentOrders_Req.class).to(GetRecentOrders_VertxSql_Req.class);
+    traitBinder
+        .bindTrait(GetRecentOrdersWithItems_Req.class)
+        .to(GetRecentOrdersWithItems_VertxSql_Req.class);
     traitBinder.bindTrait(InsertUser_Req.class).to(InsertUser_VertxSql_Req.class);
     traitBinder.bindTrait(InsertOrder_Req.class).to(InsertOrder_VertxSql_Req.class);
     traitBinder.bindTrait(InsertUsers_Req.class).to(InsertUsers_VertxSql_Req.class);
@@ -1484,6 +1577,10 @@ class SqlTraitIntegrationTest {
                     GetOrdersByMinAmount_Req._VAJRAM_ID,
                     GetOrdersByMaxAmount_Req._VAJRAM_ID,
                     GetOrdersByTimeInRange_Req._VAJRAM_ID,
+                    GetAllOrders_Req._VAJRAM_ID,
+                    GetAllOrdersWithItems_Req._VAJRAM_ID,
+                    GetRecentOrders_Req._VAJRAM_ID,
+                    GetRecentOrdersWithItems_Req._VAJRAM_ID,
                     InsertUser_Req._VAJRAM_ID,
                     InsertOrder_Req._VAJRAM_ID,
                     InsertUsers_Req._VAJRAM_ID,
