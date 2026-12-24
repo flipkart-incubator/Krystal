@@ -25,6 +25,7 @@ import com.flipkart.krystal.vajram.ext.sql.vertx.samples.users.clause.OrderItemI
 import com.flipkart.krystal.vajram.ext.sql.vertx.samples.users.clause.OrderTimeIsInRange;
 import com.flipkart.krystal.vajram.ext.sql.vertx.samples.users.clause.OrderTimeRangePredicate;
 import com.flipkart.krystal.vajram.ext.sql.vertx.samples.users.clause.OrderUserIdEquals;
+import com.flipkart.krystal.vajram.ext.sql.vertx.samples.users.clause.OrderUserOrAmountPredicate;
 import com.flipkart.krystal.vajram.ext.sql.vertx.samples.users.clause.OrderWithItems;
 import com.flipkart.krystal.vajram.ext.sql.vertx.samples.users.clause.UserIdPredicate;
 import com.flipkart.krystal.vajram.ext.sql.vertx.samples.users.clause.UserInfo;
@@ -785,6 +786,41 @@ class SqlTraitIntegrationTest {
     assertThat(future).succeedsWithin(TIMEOUT).isNull();
   }
 
+  // ─── GetOrdersByUserOrAmountInTimeRange (OR predicate AND another filter) ─────
+
+  @Test
+  void getOrdersByUserOrAmountInTimeRange_appliesTimeRangeToAllOrBranches() {
+    // Alisha's orders (amount 5000) match by user. Babu's orders (amount 10000) match by amount.
+    // Both have more orders outside the time range, and those must not be returned.
+    CompletableFuture<List<OrderInfo>> future;
+    try (VajramKryonExecutor executor = createExecutor("getOrdersByUserOrAmountInTimeRange")) {
+      future =
+          executor.execute(
+              GetOrdersByUserOrAmountInTimeRange_Req._builder()
+                  .where(
+                      OrderUserOrAmountPredicate._builder()
+                          .orWithUserId(OrderUserIdEquals._builder().userIdIs(1L)._build())
+                          .orWithAmount(
+                              OrderAmountGtPredicate._builder().amountGreaterThan(7000L)._build())
+                          ._build())
+                  .and(
+                      OrderTimeIsInRange._builder()
+                          .orderTimeRange(Range.closedOpen(3000L, 5000L))
+                          ._build())
+                  ._build(),
+              VajramExecutionConfig.builder()
+                  .executionId("getOrdersByUserOrAmountInTimeRange_exec")
+                  .build());
+    }
+    assertThat(future)
+        .succeedsWithin(TIMEOUT)
+        .satisfies(
+            orders ->
+                assertThat(orders)
+                    .extracting(OrderInfo::orderId)
+                    .containsExactly(12L, 13L, 22L, 23L));
+  }
+
   // ─── GetOrdersByTimeRange (@IsGreaterThanOrEqual + @IsLessThan) ─────────────────
 
   @Test
@@ -1541,6 +1577,9 @@ class SqlTraitIntegrationTest {
     traitBinder
         .bindTrait(GetOrdersByTimeInRange_Req.class)
         .to(GetOrdersByTimeInRange_VertxSql_Req.class);
+    traitBinder
+        .bindTrait(GetOrdersByUserOrAmountInTimeRange_Req.class)
+        .to(GetOrdersByUserOrAmountInTimeRange_VertxSql_Req.class);
     traitBinder.bindTrait(GetAllOrders_Req.class).to(GetAllOrders_VertxSql_Req.class);
     traitBinder
         .bindTrait(GetAllOrdersWithItems_Req.class)
@@ -1577,6 +1616,7 @@ class SqlTraitIntegrationTest {
                     GetOrdersByMinAmount_Req._VAJRAM_ID,
                     GetOrdersByMaxAmount_Req._VAJRAM_ID,
                     GetOrdersByTimeInRange_Req._VAJRAM_ID,
+                    GetOrdersByUserOrAmountInTimeRange_Req._VAJRAM_ID,
                     GetAllOrders_Req._VAJRAM_ID,
                     GetAllOrdersWithItems_Req._VAJRAM_ID,
                     GetRecentOrders_Req._VAJRAM_ID,

@@ -637,13 +637,16 @@ This generates:
 ```sql
 SELECT id, name, email AS contactEmail, phoneNumber
 FROM users
-WHERE (id = $1 OR name = $2)
+WHERE ((id = $1) OR (name = $2))
 LIMIT 1
 ```
 
 Each child of the `SqlOrPredicate` becomes one branch of the `OR`. If a child predicate has
 multiple methods (columns), those columns are combined with `AND` within that branch:
-`(col1 = $1 AND col2 = $2) OR (col3 = $3)`.
+`((col1 = $1 AND col2 = $2) OR (col3 = $3))`.
+
+The whole `OR` group is enclosed in parentheses, so other filters of the trait apply to all of its
+branches: `((id = $1) OR (name = $2)) AND email = $3`.
 
 **Invariants:**
 
@@ -845,7 +848,7 @@ public interface UserOrPredicate extends SqlOrPredicate {
   UserIdPredicate orWithUserId();
   UserNamePredicate orWithUserName();
 }
-// → generates "WHERE (id = $1 OR name = $2)"
+// → generates "WHERE ((id = $1) OR (name = $2))"
 ```
 
 See the [OR Predicates](#or-predicates) section for full details.
