@@ -7,5 +7,6 @@ public sealed interface Statement {
 
   record Expression(Expr value) implements Statement {}
 
-  record Throw(Expr value) implements Statement {}
+  /** {@code err new Model(...);}: fails the element with an error model's value. */
+  record Fail(Expr value) implements Statement {}
 }

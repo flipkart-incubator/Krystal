@@ -46,9 +46,6 @@ final class ModelValidator {
       if (typeOk && field.defaultValue() != null) {
         checkDefault(model, field, diagnostics);
       }
-      if (typeOk && field.isIdField()) {
-        checkIdField(model, field, table, diagnostics);
-      }
     }
   }
 
@@ -137,27 +134,6 @@ final class ModelValidator {
     Constants.checkValue(field.defaultValue(), plain, what, field.location(), diagnostics);
   }
 
-  private static void checkIdField(
-      ModelDef model, ModelDef.FieldDecl field, SymbolTable table, Diagnostics diagnostics) {
-    if (field.type().errable()) {
-      diagnostics.error(
-          field.location(),
-          "Id field '"
-              + field.name()
-              + "' of model '"
-              + model.name()
-              + "' cannot be errable ('?')");
-    } else if (!ModelTraits.isHash(table, field.type())) {
-      diagnostics.error(
-          field.location(),
-          "Id field '"
-              + field.name()
-              + "' of model '"
-              + model.name()
-              + "' must be hashable: floats, sets, maps and models containing them cannot be ids");
-    }
-  }
-
   /**
    * A model cannot contain itself through plain or errable fields (it would have infinite size); a
    * {@code List}, {@code Set} or {@code Map} breaks the cycle.
@@ -169,6 +145,18 @@ final class ModelValidator {
       for (ModelDef.FieldDecl field : file.model().fields()) {
         if (table.model(field.type().name()) != null) {
           targets.add(field.type().name());
+        }
+      }
+      if (file.model().isUnion()) {
+        // A union holds one of its variants inline. (Unions listed inside are reported as a union
+        // containing itself by UnionValidator, so only their variants matter here.)
+        for (String variant : UnionValidator.directVariantModels(file.model())) {
+          ModelDef variantModel = table.model(variant);
+          if (variantModel != null && !variantModel.isUnion()) {
+            targets.add(variant);
+          } else if (variantModel != null) {
+            targets.addAll(table.variantsOf(variantModel));
+          }
         }
       }
       contains.put(file.model().name(), targets);
@@ -222,6 +210,9 @@ final class ModelValidator {
         diagnostics.error(location, "Unknown model '" + newModel.name() + "' in 'new'");
         return;
       }
+      if (rejectUnionConstruction(model, table, location, diagnostics)) {
+        return;
+      }
       Set<String> given = new HashSet<>();
       for (Expr.NewModel.Argument argument : newModel.arguments()) {
         if (model.fields().stream().noneMatch(field -> field.name().equals(argument.name()))) {
@@ -239,7 +230,10 @@ final class ModelValidator {
       if (model == null) {
         return;
       }
-      if (!call.args().isEmpty() || call.lambda() != null) {
+      if (rejectUnionConstruction(model, table, location, diagnostics)) {
+        return;
+      }
+      if (!call.args().isEmpty()) {
         diagnostics.error(
             location,
             "Create model '"
@@ -251,6 +245,26 @@ final class ModelValidator {
       }
       checkRequiredFields(model, Set.of(), location, diagnostics);
     }
+  }
+
+  /** A union is never constructed itself: one of its variants is. */
+  private static boolean rejectUnionConstruction(
+      ModelDef model, SymbolTable table, SourceLocation location, Diagnostics diagnostics) {
+    if (!model.isUnion()) {
+      return false;
+    }
+    String example =
+        table.variantsOf(model).stream()
+            .findFirst()
+            .map(variant -> " (for example 'new " + variant + "(...)')")
+            .orElse("");
+    diagnostics.error(
+        location,
+        "Union '"
+            + model.name()
+            + "' cannot be created with 'new': create one of its variants instead"
+            + example);
+    return true;
   }
 
   private static void checkRequiredFields(

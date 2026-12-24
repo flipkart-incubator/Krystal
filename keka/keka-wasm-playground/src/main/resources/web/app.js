@@ -1,8 +1,8 @@
 const files = new Map([['main.keka', `package playground;
 
-vajram hello(string name) out `now string
-    permit callers \`outsideProcess public{
-  { "Hello, " + name }
+vj hello(name: string): string
+    permit \`outsideProcess public {
+  "Hello, " + name
 }
 `]]);
 let active = 'main.keka';
@@ -11,7 +11,7 @@ let publicVajrams = [];
 let selectedSample;
 let playgroundOpened = false;
 const $ = (selector) => document.querySelector(selector);
-const KEYWORDS = 'callers dependers else err false for from if import in inject loop new nil out package permit public skip switch this throw true vajram void yield type';
+const KEYWORDS = 'and div else end eq err false from ge gt if impl import inject isa le lt model module mul neg new nil not or package permit private public rem same sub true type vj void';
 const DATATYPES = 'bool true false float32 float64 int128 int32 int64 string uint128 uint32 uint64';
 CodeMirror.defineSimpleMode('vajram', {
   start: [

@@ -1,0 +1,60 @@
+package keka_samples.math;
+
+import vj max from lang.math;
+import vj min from lang.math;
+import vj round from lang.math;
+
+// Comparisons and boolean operators: a range check. Prints whether 1 <= confidence <= 10.
+// Run:
+// ./gradlew :keka:keka-samples:runVajram -Pvajram=isValidConfidence -PvajramArgs="--confidence 7"
+vj isValidConfidence(confidence: int64): bool
+    permit `outsideProcess public {
+  confidence ge 1 and confidence le 10
+}
+
+// `not` before a comparison negates it: `a not eq b` is `not (a eq b)`.
+vj differs(a: int64; b: int64): bool
+    permit `outsideProcess public {
+  a not eq b
+}
+
+// Integer `mul` can overflow, which fails the element, so this vajram is errable (`: int64?`).
+// Dividing by a constant other than zero cannot fail. Prints (trust * scale) / 10.
+vj scaledWeight(trust: int64; scale: int64): int64?<Overflow>
+    permit `outsideProcess public {
+  (trust mul scale) div 10
+}
+
+// Integer `div` by a value that may be zero is errable: `?default` handles it. Prints 0 for a zero
+// count.
+vj safeRatio(total: int64; count: int64): int64
+    permit `outsideProcess public {
+  (total div count)?default(0)
+}
+
+// Float arithmetic never fails. The Brier score of a 0.75 forecast for an event that happened.
+vj brierScore(): float64
+    permit `outsideProcess public {
+  (0.75 sub 1.0) mul (0.75 sub 1.0)
+}
+
+// Logic blocks call now vajrams like functions. The built-in `max` and `round` bind their inputs by
+// position. Prints max(1, round(trustProduct / 10)).
+vj circleWeight(trustProduct: float64): int64
+    permit `outsideProcess public {
+  max(1, round(trustProduct div 10.0))
+}
+
+// A vajram that binds its inputs by position (its input ends with `,`), so callers write
+// clampRating(x).
+`pure
+vj clampRating(rating: int64,): int64 {
+  max(0, min(rating, 10))
+}
+
+// Calls `clampRating` by position and `isValidConfidence` by name, its default. Prints whether the
+// clamped rating is a valid confidence.
+vj clampedIsValid(rating: int64): bool
+    permit `outsideProcess public {
+  isValidConfidence(confidence = clampRating(rating))
+}

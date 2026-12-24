@@ -111,7 +111,7 @@ public final class TypeMapper {
       return collection;
     }
     String runtimeType = RUNTIME_TYPES.get(type.name());
-    return runtimeType != null ? runtimeType : type.name();
+    return runtimeType != null ? runtimeType : Naming.rustModelName(type.name());
   }
 
   private static String capitalize(String s) {

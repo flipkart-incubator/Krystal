@@ -42,7 +42,7 @@ final class AnnotationValidator {
           "FACET",
           "DEPENDENCY",
           "INJECTION",
-          "CALLERS",
+          "USAGE",
           "PACKAGE",
           "MODEL",
           "FIELD");
@@ -63,6 +63,9 @@ final class AnnotationValidator {
       ModelDef model = file.model();
       check(table, diagnostics, "PACKAGE", model.location(), file.packageAnnotations());
       check(table, diagnostics, "MODEL", model.location(), model.annotations());
+      if (model.usage() != null) {
+        check(table, diagnostics, "USAGE", model.location(), model.usage().annotations());
+      }
       for (ModelDef.FieldDecl field : model.fields()) {
         check(table, diagnostics, "FIELD", field.location(), field.annotations());
       }
@@ -83,7 +86,7 @@ final class AnnotationValidator {
       check(table, diagnostics, "INJECTION", vajramLocation, injection.annotations());
     }
     if (vajram.callers() != null) {
-      check(table, diagnostics, "CALLERS", vajramLocation, vajram.callers().annotations());
+      check(table, diagnostics, "USAGE", vajramLocation, vajram.callers().annotations());
     }
     for (ComputedFacet facet : vajram.computedFacets()) {
       if (facet instanceof Field field) {
@@ -125,7 +128,7 @@ final class AnnotationValidator {
       case "INPUT" -> "an input";
       case "OUTPUT" -> "an output";
       case "INJECTION" -> "an injection";
-      case "CALLERS" -> "a callers declaration";
+      case "USAGE" -> "the usage of a permit clause";
       case "FACET" -> "a facet";
       case "DEPENDENCY" -> "a dependency";
       case "PACKAGE" -> "a package";

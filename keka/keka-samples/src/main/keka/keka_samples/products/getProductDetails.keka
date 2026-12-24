@@ -1,7 +1,5 @@
 package keka_samples.products;
 
-vajram getProductDetails(string productId)
-    out string {
-
-  { "details-of-" + productId }
+vj getProductDetails(productId: string): string~ {
+  "details-of-" + productId
 }

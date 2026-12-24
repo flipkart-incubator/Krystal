@@ -1,11 +1,11 @@
 package keka_samples.calculator;
 
-vajram add(int32 a, int32 b) out int32
-  permit callers `outsideProcess public {~{
-    yield a + b;
-}}
+vj add(a: int32; b: int32): int32?<Overflow>
+  permit `outsideProcess public {
+  a + b
+}
 
-vajram multiply(int32 a, int32 b) out int32
-  permit callers `outsideProcess public {~{
-    yield a * b;
-}}
+vj multiply(a: int32; b: int32): int32?<Overflow>
+  permit `outsideProcess public {
+  a mul b
+}

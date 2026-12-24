@@ -38,9 +38,109 @@ class KekaSamplesTest {
   @Test
   void modelsCompareByIdentityOrByValue() throws Exception {
     assertThat(runVajram("describeAccount", "--id", "a1")).isEqualTo("ram");
-    assertThat(runVajram("sameAccount", "--id", "a1")).isEqualTo("true");
+    assertThat(runVajram("sameAccount", "--id", "a1")).isEqualTo("false");
     assertThat(runVajram("sameMoney", "--amountMinor", "5")).isEqualTo("true");
     assertThat(runVajram("differentMoney", "--amountMinor", "5")).isEqualTo("false");
+  }
+
+  @Test
+  void taggedUnionsAndConditionals() throws Exception {
+    assertThat(runVajram("payByCard", "--number", "4242")).isEqualTo("4242");
+    assertThat(runVajram("cashAmount", "--amount", "7")).isEqualTo("7");
+    assertThat(runVajram("kindsOfTxn", "--amount", "3")).isEqualTo("unknown refund");
+    assertThat(runVajram("rectArea", "--width", "2.0", "--height", "3.0")).isEqualTo("6");
+    assertThat(runVajram("trustLabel", "--score", "9")).isEqualTo("trusted");
+    assertThat(runVajram("trustLabel", "--score", "5")).isEqualTo("known");
+    assertThat(runVajram("trustLabel", "--score", "1")).isEqualTo("new");
+    assertThat(runVajram("isPublic", "--name", "x")).isEqualTo("true");
+    assertThat(runVajram("checkRating", "--rating", "5")).isEqualTo("in range");
+    assertThat(runVajram("notCash", "--number", "1")).isEqualTo("not cash, card");
+    assertThat(runVajram("cashOrDescription", "--amount", "5", "--kind", "cash"))
+        .isEqualTo("cash 5");
+    assertThat(runVajram("cashOrDescription", "--amount", "5", "--kind", "card"))
+        .isEqualTo("4242");
+  }
+
+  @Test
+  void errorsAreModels() throws Exception {
+    assertThat(runVajram("settingIsForbidden", "--key", "secret")).isEqualTo("true");
+    assertThat(runVajram("settingIsForbidden", "--key", "theme")).isEqualTo("false");
+    assertThat(runVajram("settingOrFail", "--key", "theme")).isEqualTo("value of theme");
+  }
+
+  @Test
+  void errorsAreHandledWithIsa() throws Exception {
+    assertThat(runVajram("describeSetting", "--key", "secret")).isEqualTo("forbidden: secret");
+    assertThat(runVajram("describeSetting", "--key", "theme")).isEqualTo("value of theme");
+    assertThat(runVajram("settingOrDefault", "--key", "theme")).isEqualTo("value of theme");
+    assertThat(runVajram("settingErrorKind", "--key", "secret")).isEqualTo("forbidden");
+    assertThat(runVajram("settingErrorKind", "--key", "theme")).isEqualTo("ok");
+  }
+
+  @Test
+  void aCatchAllErrorArmCanRaiseTheErrorAgain() throws Exception {
+    Process process =
+        new ProcessBuilder("target/debug/keka-samples", "settingOrDefault", "--key", "secret")
+            .directory(GENERATED_RUST.toFile())
+            .redirectErrorStream(true)
+            .start();
+    String output = new String(process.getInputStream().readAllBytes());
+    assertThat(process.waitFor()).as(output).isNotZero();
+    assertThat(output).contains("Forbidden { key: \"secret\" }");
+  }
+
+  @Test
+  void propagatedErrorFailsTheEntryPoint() throws Exception {
+    Process process =
+        new ProcessBuilder("target/debug/keka-samples", "settingOrFail", "--key", "secret")
+            .directory(GENERATED_RUST.toFile())
+            .redirectErrorStream(true)
+            .start();
+    String output = new String(process.getInputStream().readAllBytes());
+    assertThat(process.waitFor()).as(output).isNotZero();
+    assertThat(output).contains("Forbidden { key: \"secret\" }");
+  }
+
+  @Test
+  void sameIsPhysicalAndEqIsSemantic() throws Exception {
+    assertThat(runVajram("floatSameness", "--zero", "0.0")).isEqualTo("true false true false");
+  }
+
+  @Test
+  void throwInAnIfFailsTheElement() throws Exception {
+    Process process =
+        new ProcessBuilder("target/debug/keka-samples", "checkRating", "--rating", "11")
+            .directory(GENERATED_RUST.toFile())
+            .redirectErrorStream(true)
+            .start();
+    String output = new String(process.getInputStream().readAllBytes());
+    assertThat(process.waitFor()).as(output).isNotZero();
+    assertThat(output).contains("OutOfRange { rating: 11 }");
+  }
+
+  @Test
+  void objectsAreEqualOnlyToThemselves() throws Exception {
+    assertThat(runVajram("sameSession", "--user", "ram")).isEqualTo("false");
+  }
+
+  @Test
+  void explicitlyEndedValueIsBorrowedThenCommitted() throws Exception {
+    assertThat(runVajram("transfer", "--account", "acc-1")).isEqualTo("tx-1 on acc-1");
+  }
+
+  @Test
+  void operators() throws Exception {
+    assertThat(runVajram("isValidConfidence", "--confidence", "7")).isEqualTo("true");
+    assertThat(runVajram("isValidConfidence", "--confidence", "11")).isEqualTo("false");
+    assertThat(runVajram("differs", "--a", "1", "--b", "2")).isEqualTo("true");
+    assertThat(runVajram("scaledWeight", "--trust", "7", "--scale", "3")).isEqualTo("2");
+    assertThat(runVajram("safeRatio", "--total", "10", "--count", "0")).isEqualTo("0");
+    assertThat(runVajram("safeRatio", "--total", "10", "--count", "3")).isEqualTo("3");
+    assertThat(runVajram("brierScore")).isEqualTo("0.0625");
+    assertThat(runVajram("circleWeight", "--trustProduct", "47.0")).isEqualTo("5");
+    assertThat(runVajram("circleWeight", "--trustProduct", "3.0")).isEqualTo("1");
+    assertThat(runVajram("clampedIsValid", "--rating", "0")).isEqualTo("false");
+    assertThat(runVajram("clampedIsValid", "--rating", "15")).isEqualTo("true");
   }
 
   @Test
@@ -53,6 +153,7 @@ class KekaSamplesTest {
   void errableAsyncCalleeYieldsPerInputResults() throws Exception {
     assertThat(runVajram("checkErrors", "--input", "x")).isEqualTo("true");
     assertThat(runVajram("checkErrorsInFanout", "--input", "x")).isEqualTo("true");
+    assertThat(runVajram("checkNoErrorsInFanout", "--input", "x")).isEqualTo("true");
     assertThat(runVajram("checkSingleCall", "--input", "x")).isEqualTo("true");
   }
 

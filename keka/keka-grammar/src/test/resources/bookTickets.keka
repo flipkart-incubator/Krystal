@@ -6,29 +6,26 @@ vajram `LinearStateMachine
       int count,
       userId){
 
-  TicketSelectionResponse? selectedTickets
+  selectedTickets: TicketSelectionResponse?
           = selectTickets(forEvent = event, number = count);
-  `State
-  bool ticketsSelected = selectedTickets?valuePresent();
+  ticketsSelected: `State bool = selectedTickets?valuePresent();
 
-  TicketReservationResponse? reservedTickets
+  reservedTickets: TicketReservationResponse?
           = reserveTickets(tickets = selectedTickets.tickets());
-  `State bool ticketsReserved = reservedTickets?valuePresent();
+  ticketsReserved: `State bool = reservedTickets?valuePresent();
 
-  TicketPrice? ticketPrice =
+  ticketPrice: TicketPrice? =
           getPrice(tickets = reservedTickets.tickets());
 
-  PaymentInit? paymentInit
+  paymentInit: PaymentInit?
           = initPayment(user = userId, amount = ticketPrice.getPrice());
-  `State
-  bool paymentInitiated = paymentInit?valuePresent();
+  paymentInitiated: `State bool = paymentInit?valuePresent();
 
-  PaymentConfirmation? paymentConfirmation
+  paymentConfirmation: PaymentConfirmation?
           = confirmPayment(paymentId = paymentInit.id());
-  `State
-  bool paymentConfirmed = paymentConfirmation?valuePresent();
+  paymentConfirmed: `State bool = paymentConfirmation?valuePresent();
 
-  TicketBooking ticketBooking
+  ticketBooking: TicketBooking
           = confirmTickets(
                tickets = ticketsReserved.tickets(),
                paymentId = paymentConfirmation.paymentId());

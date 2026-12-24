@@ -1,0 +1,165 @@
+package keka_samples.unions;
+
+`val
+model Card(number: string)
+
+`val
+model Upi(vpa: string)
+
+// A tagged union. `Card` and `Upi` are existing models; `Cash` and `Unknown` are declared inside the
+// union, so they are named through it (`Payment.Cash`). A value's tag is the model it is.
+`val `union model Payment {
+  Card;
+  Upi;
+  Cash(amount: int64);
+  Unknown();
+}
+
+// A union listed inside another is flattened: Txn's variants are Card, Upi, Cash, Unknown and Refund.
+`val `union model Txn {
+  Payment;
+  Refund(amount: int64);
+}
+
+`val `union model Shape {
+  Circle(radius: float64);
+  Rect(width: float64; height: float64);
+}
+
+// No enums: a union whose variants have no fields serves as one.
+`val `union  model Visibility {
+  Public();
+  Friends();
+  Private();
+}
+
+// An `isa` test that covers every variant needs no `else`. Each later arm reuses the subject and the
+// operator of the first: `u: Upi)` means `payment isa u: Upi`. An arm that binds is written like a
+// declaration, name first; a type alone (`Cash)`) matches without binding.
+vj describePayment(payment: Payment): string {
+  if (payment isa
+    c: Card) { c.number }
+    u: Upi) { u.vpa }
+    Cash) { "cash" }
+    Unknown) { "unknown" }
+}
+
+// Run:
+// ./gradlew :keka:keka-samples:runVajram -Pvajram=payByCard -PvajramArgs="--number 4242"
+// A Card is used where a Payment is expected, with nothing written. Prints 4242.
+vj payByCard(number: string): string~<>
+    permit `outsideProcess public {
+  payment: Payment = new Card(number = number);
+  description: string = describePayment(payment = payment);
+
+  description
+}
+
+// An arm binds the variant's value. Prints the amount.
+vj cashAmount(amount: int64): int64~<>
+    permit `outsideProcess public {
+  payment: Payment = new Payment.Cash(amount = amount);
+
+  ~{
+    if (payment isa c: Cash) { c.amount } else { 0 }
+  }
+}
+
+// A Payment is used where a Txn is expected, and an arm can name the flattened union, binding the
+// Payment inside. Prints "unknown refund".
+vj kindsOfTxn(amount: int64): string~<>
+    permit `outsideProcess public {
+  payment: Payment = new Payment.Unknown();
+  paid: Txn = payment;
+  refunded: Txn = new Txn.Refund(amount = amount);
+  paidKind: string = if (paid isa
+    p: Payment) { describePayment(payment = p) }
+    Refund) { "refund" };
+  refundedKind: string = if (refunded isa Payment) { "payment" } else { "refund" };
+
+  ~{
+    paidKind + " " + refundedKind
+  }
+}
+
+// Prints the area: 6.0 for a 2 x 3 rectangle.
+vj rectArea(width: float64; height: float64): float64~<>
+    permit `outsideProcess public {
+  shape: Shape = new Shape.Rect(width = width; height = height);
+
+  ~{
+    if (shape isa
+      c: Circle) { c.radius mul c.radius mul 3.14159 }
+      r: Rect) { r.width mul r.height }
+  }
+}
+
+// A comparing `if` tries its arms in order and must end with `else`.
+vj trustLabel(score: int64): string~<>
+    permit `outsideProcess public {
+  label: string = if (score ge
+    8) { "trusted" }
+    4) { "known" }
+    else { "new" };
+
+  label
+}
+
+// An error model: declared with `err` in place of `model`. It is always a value model.
+err OutOfRange(rating: int64)
+
+// A plain condition, and a guard: an `if` whose `err new ...;` fails the element with an error
+// model's value. Prints "in range", or fails with OutOfRange for a rating out of range.
+vj checkRating(rating: int64): string~<OutOfRange>
+    permit `outsideProcess public {
+  verdict: string = if (rating ge 0 and rating le 10) {
+    "in range"
+  } else {
+    err new OutOfRange(rating = rating);
+  };
+
+  verdict
+}
+
+// `isa` and `not isa` are ordinary operators: in an `if`, or as a bool. Prints "not cash, card".
+vj notCash(number: string): string~<>
+    permit `outsideProcess public {
+  payment: Payment = new Card(number = number);
+  kind: string = if (payment not isa Cash) { "not cash" } else { "cash" };
+  isCard: bool = payment isa Card;
+  card: string = if (isCard) { "card" } else { "other" };
+
+  ~{
+    kind + ", " + card
+  }
+}
+
+// A catch-all arm takes every variant the arms before it did not: `other: _)` binds it (as a
+// Payment), and `_)` would not. Prints "cash 5" for --kind cash, and the card number
+// otherwise.
+//
+// Run:
+// ./gradlew :keka:keka-samples:runVajram -Pvajram=cashOrDescription -PvajramArgs="--amount 5 --kind cash"
+vj cashOrDescription(amount: int64; kind: string): string~<>
+    permit `outsideProcess public {
+  payment: Payment = if (kind eq "cash") {
+    new Payment.Cash(amount = amount)
+  } else {
+    new Card(number = "4242")
+  };
+  description: string = if (payment isa
+    c: Cash) { "cash " + c.amount }
+    other: _) { describePayment(payment = other) };
+
+  description
+}
+
+// A variant compared with its union. Prints true.
+vj isPublic(name: string): bool~<>
+    permit `outsideProcess public {
+  visibility: Visibility = new Visibility.Public();
+
+  ~{
+    visibility eq new Visibility.Public()
+  }
+}

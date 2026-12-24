@@ -1,7 +1,6 @@
 package keka_samples.hello;
 
-vajram concatTwoStrings(string first, string second)
-    out `now string
-    permit callers helloWorld2 {
-  { first + second }
+vj concatTwoStrings(first: string; second: string): string
+    permit (helloWorld2) {
+  first + second
 }

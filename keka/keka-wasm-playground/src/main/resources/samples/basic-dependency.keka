@@ -1,13 +1,13 @@
 package playground.samples;
 
-vajram greeting(string name) out `now string {
-  { "Hello, " + name }
+vj greeting(name: string): string {
+  "Hello, " + name
 }
 
-vajram basicDependency(string name) out `now string
-    permit callers `outsideProcess public{
+vj basicDependency(name: string): string
+    permit `outsideProcess public {
 
-  string greeting = greeting(name=name);
+  greeting: string = greeting(name=name);
 
-  { greeting }
+  greeting
 }

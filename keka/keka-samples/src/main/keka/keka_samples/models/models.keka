@@ -1,15 +1,17 @@
 package keka_samples.models;
 
-// A value model: it has no `idField, so two Moneys are equal when all their fields are.
-model Money(int64 amountMinor; string currency = "INR")
+// A value model: two Moneys are equal (`eq`) and the same (`same`) when all their fields are.
+`val
+model Money(amountMinor: int64; currency: string = "INR")
 
-// An entity: `idField fields alone decide equality and hashing. `nickname is errable (`T?`): a value,
-// an error, or nil (absent); an omitted errable field is nil. Models compose other models.
+// `nickname is errable (`T?`): a value, an error, or nil (absent); an omitted errable field is nil.
+// Models compose other models.
+`val
 model Account(
-  `idField string id;
-  string owner;
-  Money balance;
-  string? nickname;
-  int32 tier = 1;
-  List<Money> history;
+  id: string;
+  owner: string;
+  balance: Money;
+  nickname: string?;
+  tier: int32 = 1;
+  history: List<Money>;
 )

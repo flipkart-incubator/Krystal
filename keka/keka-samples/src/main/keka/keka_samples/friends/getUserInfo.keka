@@ -1,8 +1,7 @@
 package keka_samples.friends;
 
-vajram getUserInfo(string userId)
-    out string
-    permit callers sayHelloToFriends {
+vj getUserInfo(userId: string): string~
+    permit (sayHelloToFriends) {
 
   ~{ "user-" + userId }
 }

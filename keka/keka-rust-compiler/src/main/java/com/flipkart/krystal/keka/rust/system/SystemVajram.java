@@ -55,4 +55,9 @@ public enum SystemVajram {
     }
     return Optional.empty();
   }
+
+  /** Whether this system vajram is pure: deterministic, with no effect. The others read. */
+  public boolean isPure() {
+    return this == CONCAT_STRINGS;
+  }
 }

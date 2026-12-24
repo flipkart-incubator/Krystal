@@ -64,8 +64,7 @@ have support for the following:
 * **Type-safety** — for a raw kryon, everything is either a plain old java `Object`, a `Throwable`
   or a `HashMap<>` (more on this later)
 * **Batching** — for a raw kryon, every unit of computation takes `1` set of inputs and returns
-  exactly `1` output.
-  (This is a bit debatable. One could argue that batching is a non-functional
+  exactly `1` output. (This is a bit debatable. One could argue that batching is a non-functional
   aspect of a workflow. In the future, krystex might provide first-class support for batching. But
   for now, batching is expected to be solved via [LogicDecorators](#logic-decorator).)
 
@@ -126,8 +125,8 @@ considered to have failed with the same exception.
   input of the kryon - only then the kryon is executed. The provided values could potentially be null
 * A kryon can be executed multiple times with different sets of inputs.
 * All the inputs need not be provided to a kryon together. Different input values can be provided to
-  the kryon at different points in time. The kryon will greedily perform any intermediate operations (
-  See [resolvers](#dependency-input-resolver-logic)) that it can with the provided inputs. The kryon
+  the kryon at different points in time. The kryon will greedily perform any intermediate operations
+  (See [resolvers](#dependency-input-resolver-logic)) that it can with the provided inputs. The kryon
   will
   complete execution only once values for all the inputs are provided. Till then the kryon will
   remain in an intermediate (semi-executed) state.
@@ -180,8 +179,6 @@ Example use-cases include:
 * Logic decorators can be request-scoped or session-scoped (last for the application lifetime.)
 * Logic decorators, unlike kryon logics (like resolvers and output logics) can be stateful.
 
-<!--TODO-->
-
 ## How KryonExecutor Works
 
 ### Command Queue - (SingleThreadExecutor)
@@ -199,12 +196,13 @@ threadPool.
 ### Common data structures
 
 All data transfers in the Krystal Programming model are performed via a few standard Type-agnostic
-data structures which act as the common low-level interaction mechanism across programming models (
-like vajrams) and execution engines (like krystex). Because of this standardization, objects created
+data structures which act as the common low-level interaction mechanism across programming models (like vajrams) and
+execution engines (like krystex). Because of this standardization, objects created
 by programming models can be directly used by the execution engine.
 The data structures are as follows:
 
-1. [`CompletableFuture`](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/util/concurrent/CompletableFuture.html) -
+1. [
+   `CompletableFuture`](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/util/concurrent/CompletableFuture.html) -
    standard java data structures to represent a value or error which is being computed but not yet
    ready
 2. [`Errable`](../krystal-common/src/main/java/com/flipkart/krystal/data/Errable.java) - a
@@ -261,7 +259,7 @@ Here is the shorter-form of the execution sequence:
 
 The result of executing the output logic of `N` is considered the final result of the computation.
 
-<!-- TODO add execution animation -->
+[Execution Animation](../assets/krystal_execution_flow_animation/krystal_execution_flow_animation.mp4)
 
 ## Capabilities
 

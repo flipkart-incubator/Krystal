@@ -16,7 +16,7 @@ class PlaygroundDistributionTest {
             "web/index.html",
             "web/app.js",
             "web/app.css",
-            "KEKA_LANGUAGE_SPEC.md",
+            "KEKA_LANGUAGE_SPEC.AI.md",
             "samples/index.txt")) {
       try (InputStream input = getClass().getClassLoader().getResourceAsStream(resource)) {
         assertThat(input).as(resource).isNotNull();

@@ -1,11 +1,10 @@
 package playground.samples;
 
-import vajram readFileAsString from lang.FileSystem;
+import vj readFileAsString from lang.FileSystem;
 
 // In a browser build, filePath is a display placeholder and selecting a file is required.
-vajram filePicker(string filePath)
-    out string
-    permit callers `outsideProcess public{
-  string fileContent = readFileAsString(path = filePath)
+vj filePicker(filePath: string): string~
+    permit `outsideProcess public {
+  fileContent: string = readFileAsString(path = filePath);
   ~{ fileContent }
 }

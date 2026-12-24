@@ -1,0 +1,13 @@
+package keka_samples.models;
+
+model Money public{
+
+  int64 amountMinor = 0
+    public(*);
+
+  string currency = "INR"
+    public(*);
+
+} default impl {
+
+}

@@ -1,16 +1,15 @@
 package com.flipkart.krystal.keka.samples.products;
 
-vajram getProductDetails
-  (`batched string productId)
-  out ProductDetails
-  inject (ProductDB productDB){
+vj getProductDetails
+  (productId: `batched string): ProductDetails~
+  inject (productDB: ProductDB){
 
-  out ~{
-    List<String> productIds =
+  ~{
+    productIds: List<String> =
         #batch.batches()
-        .map{_.productId()}
+        .map(vj (b) b.productId())
         .toList();
-    Map<#batch, ProductDetails>~ productDetails =
+    productDetails: Map<#batch, ProductDetails>~ =
       productDB.getProductDetails(productIds)
         ~.stream()
         ~.toMap(new #batch(_.productId()), _ );

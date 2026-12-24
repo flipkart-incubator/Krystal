@@ -40,6 +40,14 @@ tasks.register('prepareRustSample', Copy) {
     into generatedRustDir
 }
 
+def requireRust = {
+    def version = new ProcessBuilder('rustc', '--version').redirectErrorStream(true).start().inputStream.text
+    def matcher = version =~ /rustc 1\.(\d+)\./
+    if (!matcher.find() || matcher.group(1).toInteger() < 85) {
+        throw new GradleException('Rust 1.85 or newer is required for the Rust 2024 edition.')
+    }
+}
+
 tasks.register('runVajram', Exec) {
     group = 'application'
     description = 'Compiles Vajrams and runs -Pvajram=<Vajram name> with optional named -PvajramArgs="--input value".'
@@ -48,24 +56,21 @@ tasks.register('runVajram', Exec) {
     def command = ['cargo', 'run', '--', selectedVajram.get()]
     command.addAll(selectedVajramArgs.get())
     commandLine command
-    doFirst {
-        def version = new ProcessBuilder('rustc', '--version').redirectErrorStream(true).start().inputStream.text
-        def matcher = version =~ /rustc 1\.(\d+)\./
-        if (!matcher.find() || matcher.group(1).toInteger() < 85) {
-            throw new GradleException('Rust 1.85 or newer is required for the Rust 2024 edition.')
-        }
-    }
+    doFirst { requireRust() }
 }
 
-tasks.register('testVajramCli', Exec) {
+// Rust tests of the generated code itself (src/test/rust/tests); samples run through the CLI are
+// tested by KekaSamplesTest.
+tasks.register('cargoTest', Exec) {
     group = 'verification'
-    description = 'Runs Cargo integration tests against the generated outsideProcess CLI.'
+    description = 'Runs Cargo tests against the generated Rust code.'
     dependsOn tasks.named('prepareRustSample')
     workingDir generatedRustDir
     commandLine 'cargo', 'test'
+    doFirst { requireRust() }
 }
 
 tasks.named('test') {
-    dependsOn tasks.named('prepareRustSample')
+    dependsOn tasks.named('cargoTest')
     useJUnitPlatform()
 }

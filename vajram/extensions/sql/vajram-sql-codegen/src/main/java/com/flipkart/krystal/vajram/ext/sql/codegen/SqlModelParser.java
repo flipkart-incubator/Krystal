@@ -129,6 +129,10 @@ public final class SqlModelParser {
    *
    * <p>{@code @Column} and {@code @IsEqualTo} annotations on predicate methods are respected for
    * column name resolution and comparison operator selection.
+   *
+   * <p>A trait without inputs has no WHERE clause. But every input which is present must contribute
+   * at least one condition, else a compile-time error is reported. Ignoring such an input would
+   * silently return rows which the developer intended to filter out.
    */
   public List<WhereInput> collectWhereInputs(VajramInfo vajramInfo) {
     List<DefaultFacetModel> inputs =
@@ -139,24 +143,28 @@ public final class SqlModelParser {
     for (DefaultFacetModel input : inputs) {
       TypeMirror inputType = input.dataType().typeMirror(util.processingEnv());
 
-      if (!(inputType instanceof DeclaredType dt)) {
-        continue;
-      }
-      if (!(dt.asElement() instanceof TypeElement typeElem)) {
-        continue;
-      }
-
       String paramName = input.name();
+
+      if (!(inputType instanceof DeclaredType dt)
+          || !(dt.asElement() instanceof TypeElement typeElem)) {
+        reportInputWithoutCondition(
+            vajramInfo, paramName, "its type '" + inputType + "' is not a @WHERE predicate");
+        continue;
+      }
 
       // ── SqlOrPredicate path ────────────────────────────────────────────────────
       if (util.isRawAssignable(typeElem.asType(), SqlOrPredicate.class)) {
         List<WhereLeaf> leaves = new ArrayList<>();
         for (ExecutableElement orMethod : util.getModelFields(typeElem)) {
           TypeMirror childType = orMethod.getReturnType();
-          if (!(childType instanceof DeclaredType childDt)) {
-            continue;
-          }
-          if (!(childDt.asElement() instanceof TypeElement childTypeElem)) {
+          if (!(childType instanceof DeclaredType childDt)
+              || !(childDt.asElement() instanceof TypeElement childTypeElem)) {
+            reportInputWithoutCondition(
+                vajramInfo,
+                paramName,
+                "the type of its OR branch '"
+                    + orMethod.getSimpleName()
+                    + "()' is not a @WHERE predicate");
             continue;
           }
           WHERE childWhere = childTypeElem.getAnnotation(WHERE.class);
@@ -165,7 +173,19 @@ public final class SqlModelParser {
             continue;
           }
           String accessorPrefix = paramName + "." + orMethod.getSimpleName() + "()";
-          leaves.add(parseWhereLeaf(childTypeElem, childWhere, accessorPrefix));
+          WhereLeaf leaf = parseWhereLeaf(childTypeElem, childWhere, accessorPrefix);
+          if (leaf.columns().isEmpty()) {
+            reportInputWithoutCondition(
+                vajramInfo,
+                paramName,
+                "its OR branch '" + orMethod.getSimpleName() + "()' declares no columns");
+            continue;
+          }
+          leaves.add(leaf);
+        }
+        if (util.getModelFields(typeElem).isEmpty()) {
+          reportInputWithoutCondition(
+              vajramInfo, paramName, "its type '" + inputType + "' declares no OR branches");
         }
         if (!leaves.isEmpty()) {
           result.add(new WhereInput(paramName, /* isOr= */ true, leaves));
@@ -176,12 +196,32 @@ public final class SqlModelParser {
       // ── Simple ColumnPredicate path ─────────────────────────────────────────
       WHERE whereAnno = typeElem.getAnnotation(WHERE.class);
       if (whereAnno == null) {
+        reportInputWithoutCondition(
+            vajramInfo, paramName, "its type '" + inputType + "' is not a @WHERE predicate");
         continue;
       }
       WhereLeaf leaf = parseWhereLeaf(typeElem, whereAnno, paramName);
+      if (leaf.columns().isEmpty()) {
+        reportInputWithoutCondition(
+            vajramInfo, paramName, "its type '" + inputType + "' declares no columns");
+        continue;
+      }
       result.add(new WhereInput(paramName, /* isOr= */ false, List.of(leaf)));
     }
     return result;
+  }
+
+  private void reportInputWithoutCondition(VajramInfo vajramInfo, String inputName, String reason) {
+    util.error(
+        "[vajram-sql] Input '"
+            + inputName
+            + "' of SELECT trait '"
+            + vajramInfo.definitionElement().getSimpleName()
+            + "' does not contribute any condition to the WHERE clause because "
+            + reason
+            + ". Every input must be a @WHERE annotated ColumnPredicate or a SqlOrPredicate with at"
+            + " least one condition. To select rows without a filter, declare no inputs.",
+        vajramInfo.definitionElement());
   }
 
   /**

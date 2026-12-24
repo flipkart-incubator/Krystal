@@ -7,6 +7,8 @@ package com.flipkart.krystal.keka.rust.ast;
  */
 public enum Accessor {
   DOT,
+  /** {@code .*}: calls a model's method that mutates its value ({@code acc.*deposit(...)}). */
+  DOT_MUTABLE,
   ERRABLE,
   SOON,
   SOON_DOT,

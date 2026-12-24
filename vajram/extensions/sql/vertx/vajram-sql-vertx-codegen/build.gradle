@@ -10,4 +10,6 @@ dependencies {
     implementation project(':vajram:vajram-codegen-common')
 
     implementation libs.javapoet
+
+    testImplementation project(':vajram:vajram-codegen')
 }
