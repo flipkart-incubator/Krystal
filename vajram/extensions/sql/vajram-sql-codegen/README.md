@@ -156,13 +156,13 @@ Features:
 
 The private `appendWhere` method handles both simple and OR predicates:
 
-| Input structure                          | Generated SQL                                      |
-|------------------------------------------|-----------------------------------------------------|
-| Simple predicate: `id = $1`              | `WHERE id = $1`                                     |
-| Two AND predicates: `id = $1, name = $2` | `WHERE id = $1 AND name = $2`                       |
-| OR predicate with single-column branches | `WHERE (id = $1 OR name = $2)`                      |
-| OR predicate with multi-column branches  | `WHERE (col1 = $1 AND col2 = $2) OR (col3 = $3)`  |
-| Mixed: simple + OR                       | `WHERE simple_col = $1 AND (id = $2 OR name = $3)` |
+| Input structure                          | Generated SQL                                          |
+|------------------------------------------|--------------------------------------------------------|
+| Simple predicate: `id = $1`              | `WHERE id = $1`                                        |
+| Two AND predicates: `id = $1, name = $2` | `WHERE id = $1 AND name = $2`                          |
+| OR predicate with single-column branches | `WHERE ((id = $1) OR (name = $2))`                     |
+| OR predicate with multi-column branches  | `WHERE ((col1 = $1 AND col2 = $2) OR (col3 = $3))`     |
+| Mixed: simple + OR                       | `WHERE simple_col = $1 AND ((id = $2) OR (name = $3))` |
 
 When `qualified` is `true` (JOIN queries), column names are prefixed with the table name from
 `WhereLeaf.inTableName()` (e.g. `users.id = $1`).

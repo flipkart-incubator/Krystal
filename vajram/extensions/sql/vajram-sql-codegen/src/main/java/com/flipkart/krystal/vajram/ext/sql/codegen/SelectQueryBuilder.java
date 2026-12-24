@@ -291,6 +291,10 @@ public final class SelectQueryBuilder {
    * When {@code qualified} is {@code true}, column names are prefixed with the table name from
    * {@link WhereLeaf#inTableName()}.
    *
+   * <p>Each OR group and each of its branches is enclosed in parentheses, for example {@code ((id =
+   * $1) OR (name = $2)) AND email = $3}. Without them, AND would bind tighter than OR, and the
+   * other conditions would apply to only one of the branches.
+   *
    * <p>Callers concatenate the returned expression with the rest of the query. So when there are no
    * conditions, this returns an empty string literal rather than an empty code block.
    */
@@ -308,10 +312,10 @@ public final class SelectQueryBuilder {
             andClauses.add(col.operator().toSql(colRef, leaf, col, idx));
           }
           orBranches.add(
-              CodeBlock.of("($L)", joinSqlCodeBlocks(andClauses, CodeBlock.of("$S", " AND "))));
+              inSqlParentheses(joinSqlCodeBlocks(andClauses, CodeBlock.of("$S", " AND "))));
         }
         topLevelClauses.add(
-            CodeBlock.of("($L)", joinSqlCodeBlocks(orBranches, CodeBlock.of("$S", " OR "))));
+            inSqlParentheses(joinSqlCodeBlocks(orBranches, CodeBlock.of("$S", " OR "))));
       } else {
         for (WhereLeaf leaf : wi.leaves()) {
           for (WhereColumn col : leaf.columns()) {
@@ -328,6 +332,11 @@ public final class SelectQueryBuilder {
     } else {
       return CodeBlock.of("$S", "");
     }
+  }
+
+  /** Adds the parentheses to the SQL text, and not to the java expression which computes it. */
+  private static CodeBlock inSqlParentheses(CodeBlock sql) {
+    return CodeBlock.of("$S + $L + $S", "(", sql, ")");
   }
 
   private static CodeBlock joinSqlCodeBlocks(List<CodeBlock> codeBlocks, CodeBlock separator) {

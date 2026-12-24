@@ -125,6 +125,21 @@ class SelectFilterCodegenTest {
           """,
           """
           @ModelRoot
+          @WHERE(inTable = Person.class)
+          public interface IdAndNameFilter extends ColumnPredicate {
+            @Column("id") @IsEqualTo long idIs();
+            @Column("name") @IsEqualTo String nameIs();
+          }
+          """,
+          """
+          @ModelRoot
+          public interface IdAndNameOrNameFilter extends SqlOrPredicate {
+            IdAndNameFilter byIdAndName();
+            NameFilter byName();
+          }
+          """,
+          """
+          @ModelRoot
           public interface NotAFilter extends Model {
             long id();
           }
@@ -216,11 +231,45 @@ class SelectFilterCodegenTest {
       value = {
         "IdFilter where();                      | id = $1",
         "IdFilter where(); @IfAbsent(FAIL) NameFilter and(); | id = $1 AND name = $2",
-        "IdOrNameFilter where();                | id = $1 OR name = $2",
+        "IdOrNameFilter where();                | ((id = $1) OR (name = $2))",
+        "IdOrNameFilter where(); @IfAbsent(FAIL) NameFilter and();"
+            + " | ((id = $1) OR (name = $2)) AND name = $3",
+        "NameFilter where(); @IfAbsent(FAIL) IdOrNameFilter and();"
+            + " | name = $1 AND ((id = $2) OR (name = $3))",
+        "IdOrNameFilter where(); @IfAbsent(FAIL) IdOrNameFilter and();"
+            + " | ((id = $1) OR (name = $2)) AND ((id = $3) OR (name = $4))",
+        "IdAndNameOrNameFilter where();         | ((id = $1 AND name = $2) OR (name = $3))",
+        "IdAndNameOrNameFilter where(); @IfAbsent(FAIL) IdFilter and();"
+            + " | ((id = $1 AND name = $2) OR (name = $3)) AND id = $4",
       })
   void selectWithFilter_hasWhereClause(String inputs, String expectedCondition) throws Exception {
     assertThat(generateSql("@LIMIT(5) List<PersonInfo>", "@IfAbsent(FAIL) " + inputs))
         .isEqualTo("SELECT id, name FROM users WHERE " + expectedCondition + " LIMIT 5");
+  }
+
+  @Test
+  void joinWithOrFilter_groupsQualifiedConditions() throws Exception {
+    assertThat(
+            generateSql(
+                "@LIMIT(LIMIT.NO_LIMIT) List<PersonWithPurchases>",
+                "@IfAbsent(FAIL) IdOrNameFilter where(); @IfAbsent(FAIL) NameFilter and();"))
+        .isEqualTo(
+            "SELECT users.id AS users_id, purchases.purchaseId AS purchases_purchaseId FROM users"
+                + LEFT_JOIN
+                + " WHERE ((users.id = $1) OR (users.name = $2)) AND users.name = $3");
+  }
+
+  @Test
+  void joinWithLimitWithOrFilter_groupsConditionsInSubquery() throws Exception {
+    assertThat(
+            generateSql(
+                "@LIMIT(5) List<PersonWithPurchases>",
+                "@IfAbsent(FAIL) IdOrNameFilter where(); @IfAbsent(FAIL) NameFilter and();"))
+        .isEqualToNormalizingWhitespace(
+            "SELECT users.id AS users_id, purchases.purchaseId AS purchases_purchaseId FROM "
+                + "(SELECT * FROM users WHERE ((id = $1) OR (name = $2)) AND name = $3 LIMIT 5)"
+                + " users"
+                + LEFT_JOIN);
   }
 
   @ParameterizedTest
