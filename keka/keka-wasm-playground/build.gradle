@@ -40,7 +40,7 @@ tasks.register('generateSampleIndex') {
 
 tasks.named('processResources') {
     dependsOn tasks.named('generateSampleIndex')
-    from(layout.projectDirectory.file('../KEKA_LANGUAGE_SPEC.md'))
+    from(layout.projectDirectory.file('../KEKA_LANGUAGE_SPEC.AI.md'))
     from(generatedSampleResources)
 }
 

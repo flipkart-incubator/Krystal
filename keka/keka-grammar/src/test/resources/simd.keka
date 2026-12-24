@@ -1,10 +1,10 @@
 package com.flipkart.krystal.keka.samples.simd;
 
-vajram computeValue(float a, float b) out `now float {{
-    a*a + b*b * (-1.0)
+vajram computeValue(a: float, b: float) out float {{
+    a mul a + b mul b mul (-1.0)
 }}
 
-vajram computeForArray([float] a, [float] b) out `now [float]{
+vajram computeForArray(a: [float], b: [float]) out [float]{
   out computeValue(a,b =* {
     loop (_(float v, int i) : a.withIndices()){
       yield v, b[i]
@@ -12,12 +12,12 @@ vajram computeForArray([float] a, [float] b) out `now [float]{
   }).values();
 }
 
-vajram computeValue(float a, float b) out `now float{
-  out a*a + b*b * (-1.0);
+vajram computeValue(a: float, b: float) out float{
+  out a mul a + b mul b mul (-1.0);
 }
 
 // Invoked by the language runtime when two numbers are multiplied
-vajram binaryMultiply<T>(`batched T operand1, `batched T operand2) out `now T {
+vajram binaryMultiply<T>(operand1: `batched T, operand2: `batched T) out T {
   {
     list<#batch> = #batch.batches();
     // language native implementation of
@@ -25,11 +25,11 @@ vajram binaryMultiply<T>(`batched T operand1, `batched T operand2) out `now T {
   }
 }
 
-vajram streamNumbers() out `now #stream int {{ [1,2,3,4,5,6,7,8] }}
+vajram streamNumbers() out #stream int {{ [1,2,3,4,5,6,7,8] }}
 
-vajram addOne(int input) out `now int{{ input+1 }}
+vajram addOne(input: int) out int{{ input+1 }}
 
-vajram printNumbers out void inject (ConsoleWriter writer){
+vajram printNumbers out void~ inject (writer: ConsoleWriter){
   #stream int? number = streamNumbers();
   #stream int? plusOne = addOne(number);
 

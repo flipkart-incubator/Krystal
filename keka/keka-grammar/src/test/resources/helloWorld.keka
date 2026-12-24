@@ -1,8 +1,6 @@
 package com.flipkart.krystal.keka.samples.helloWorld;
 
-vajram helloWorld() out `now void
-    inject (ConsoleWriter writer){
- {
-   writer.println("Hello! World.")
- }
+vj helloWorld(): void
+    inject (writer: ConsoleWriter){
+  writer.println("Hello! World.")
 }

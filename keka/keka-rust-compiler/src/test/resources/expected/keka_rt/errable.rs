@@ -46,7 +46,7 @@ impl<T: Clone> Errable<T> for Result<T, VajramError> {
     }
 
     fn errorPresent(&self) -> bool {
-        self.is_err()
+        self.as_ref().err().map_or(false, |error| !error.is_nil())
     }
 
     fn isNil(&self) -> bool {
@@ -75,6 +75,6 @@ impl<T> ErrableBatch for Vec<Result<T, VajramError>> {
     }
 
     fn errorCount(&self) -> usize {
-        self.iter().filter(|r| r.is_err()).count()
+        self.iter().filter(|r| r.as_ref().err().map_or(false, |e| !e.is_nil())).count()
     }
 }

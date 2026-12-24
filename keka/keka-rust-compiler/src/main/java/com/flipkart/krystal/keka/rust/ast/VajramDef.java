@@ -14,4 +14,32 @@ public record VajramDef(
     List<InjectionDecl> injections,
     List<ComputedFacet> computedFacets,
     OutputBlock outputBlock,
-    SourceLocation location) {}
+    SourceLocation location,
+    boolean declaresEffect) {
+
+  /** {@code declaresEffect}: written {@code *vajram}, so it has an effect outside its scope. */
+  public VajramDef(
+      String name,
+      List<VajramAnnotation> annotations,
+      List<InputDecl> inputs,
+      TypeRef outputType,
+      List<VajramAnnotation> outputAnnotations,
+      @Nullable Callers callers,
+      List<InjectionDecl> injections,
+      List<ComputedFacet> computedFacets,
+      OutputBlock outputBlock,
+      SourceLocation location) {
+    this(
+        name,
+        annotations,
+        inputs,
+        outputType,
+        outputAnnotations,
+        callers,
+        injections,
+        computedFacets,
+        outputBlock,
+        location,
+        false);
+  }
+}

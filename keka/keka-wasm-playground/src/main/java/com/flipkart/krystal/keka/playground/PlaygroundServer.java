@@ -286,7 +286,7 @@ public final class PlaygroundServer {
     bytes(
         exchange,
         200,
-        resource("KEKA_LANGUAGE_SPEC.md").getBytes(StandardCharsets.UTF_8),
+        resource("KEKA_LANGUAGE_SPEC.AI.md").getBytes(StandardCharsets.UTF_8),
         "text/markdown; charset=utf-8");
   }
 

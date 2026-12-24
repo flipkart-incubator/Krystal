@@ -1,0 +1,53 @@
+package keka_samples.models;
+
+// A value model: it has no `idField, so two Moneys are equal when all their fields are.
+`modelProtocols(Json, Protobuf)
+model Money(
+        int64 amountMinor {
+            r `users(pub);
+            w `users(pub);
+        };
+        string currency = "INR")
+
+    default impl{
+        make (default);
+
+        make (string textNotation) {
+            [string] split = split(textNotation, ' ');
+            make Money(split.0, split.1)
+        }
+
+        make loadFromDb~(string currency) inject (DB database) {
+          make Money(
+            amountMinor =
+                database
+                    .newConnection()
+                    ~.query("LOAD DEFAULT AMOUNT FOR ?", currency)
+                    ~.get('amountMinor'),
+            currency)
+        }
+
+        make loadFromConfig~ inject (ConfigServiceClient config){
+            make Money(
+                textNotation = config.get("money_default") or throw)
+        }
+
+        `field vajram int32 amountMajor(this) {
+            this.amountMinor() quot 100
+        }
+    }
+
+// An entity: `idField fields alone decide equality and hashing. `nickname is errable (`T?`): a value,
+// an error, or nil (absent); an omitted errable field is nil. Models compose other models.
+model Account(
+  `idField string id;
+  string owner;
+  Money balance;
+  string? nickname;
+  int32 tier = 1;
+  List<Money> history;) private () {
+}
+
+`val model X {
+
+}

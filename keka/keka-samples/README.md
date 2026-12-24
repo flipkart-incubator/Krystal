@@ -37,8 +37,8 @@ Cargo integration tests under `src/test/rust/tests` invoke every sample Vajram t
 ./gradlew :keka:keka-samples:test
 ```
 
-To add another runnable sample, add a no-input Vajram with the following callers declaration; no hand-written main method is required:
+To add another runnable sample, add a no-input Vajram with the following permission; no hand-written main method is required:
 
 ```vajram
-permit callers `outsideProcess public
+permit `outsideProcess public
 ```

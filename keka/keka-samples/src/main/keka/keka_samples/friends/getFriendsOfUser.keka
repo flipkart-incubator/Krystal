@@ -1,7 +1,5 @@
 package keka_samples.friends;
 
-vajram getFriendsOfUser(string userId)
-    out List<string> {
-
-  { [userId + "-friend1", userId + "-friend2"] }
+vj getFriendsOfUser(userId: string): List<string>~ {
+  [userId + "-friend1", userId + "-friend2"]
 }

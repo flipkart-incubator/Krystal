@@ -1,20 +1,19 @@
 package keka_samples.hello;
 
-import vajram readFileAsString from lang.fileSystem;
+import vj readFileAsString from lang.fileSystem;
 import type ConsoleWriter from lang.process;
 import `type local from lang.memory;
 
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=headFile
 //    -PvajramArgs="--numChars 5 --filePath /path/to/file"
-vajram headFile(int32 numChars, string filePath)
-    out string
-    inject (ConsoleWriter console)
-    permit callers `outsideProcess public{
-  `local string fileContent = readFileAsString(path = filePath);
+vj headFile(numChars: int32; filePath: string): string~<>
+    inject (console: ConsoleWriter)
+    permit `outsideProcess public{
+  fileContent: `local string = readFileAsString(path = filePath);
 
-  out ~{
+  ~{
     console.println("Returning first " + numChars + " chars of file " + filePath);
-    yield fileContent.first(numChars);
+    fileContent.first(numChars)
   }
 }

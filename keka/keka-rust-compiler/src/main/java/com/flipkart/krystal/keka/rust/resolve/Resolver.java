@@ -37,7 +37,18 @@ public final class Resolver {
   public static void validate(
       List<VajramFile> files, SymbolTable table, Diagnostics diagnostics, Target target) {
     AnnotationValidator.validate(files, table, diagnostics);
+    UnionValidator.validate(table, diagnostics);
     ModelValidator.validate(files, table, diagnostics);
+    KindValidator.validate(files, table, diagnostics);
+    MethodValidator.validate(table, diagnostics);
+    OwnershipValidator.validate(files, table, diagnostics);
+    OperatorValidator.validate(files, table, diagnostics);
+    ConditionalValidator.validate(files, table, diagnostics);
+    ErrorValidator.validate(files, table, diagnostics);
+    DomainValidator.validate(files, table, diagnostics);
+    EffectValidator.validate(files, table, diagnostics);
+    InlineCallValidator.validate(files, table, diagnostics);
+    LambdaValidator.validate(files, table, diagnostics);
     for (VajramFile file : files) {
       VajramDef vajram = file.vajram();
       Map<String, Boolean> facetFanout = new HashMap<>();
@@ -55,6 +66,7 @@ public final class Resolver {
       if (vajram.outputBlock() instanceof OutputBlock.Delegate delegate) {
         checkInvocation(file, delegate.invocation(), table, diagnostics, target);
       }
+      checkOutputGiven(vajram, diagnostics);
       checkInferredTypes(vajram, diagnostics);
       checkGeneratedTypes(file, table, diagnostics);
       if (checkOutputCompletionDeclared(vajram, diagnostics)) {
@@ -62,6 +74,29 @@ public final class Resolver {
         checkErrability(file, table, diagnostics);
       }
     }
+  }
+
+  /**
+   * A vajram whose output is not {@code void} must give one: its output logic ends with the output
+   * expression, or with an {@code err} statement.
+   */
+  private static void checkOutputGiven(VajramDef vajram, Diagnostics diagnostics) {
+    if (!(vajram.outputBlock() instanceof OutputBlock.Logic logic)
+        || "void".equals(vajram.outputType().name())
+        || logic.body().yield() != null) {
+      return;
+    }
+    List<Statement> statements = logic.body().statements();
+    if (!statements.isEmpty() && statements.get(statements.size() - 1) instanceof Statement.Fail) {
+      return;
+    }
+    diagnostics.error(
+        vajram.location(),
+        "Vajram '"
+            + vajram.name()
+            + "' returns '"
+            + vajram.outputType().name()
+            + "' but its output logic gives no value: end it with the output expression");
   }
 
   /**
@@ -85,54 +120,54 @@ public final class Resolver {
               + " but its output block, or a dependency/delegate it calls, completes "
               + describe(required)
               + " - a vajram cannot complete earlier than what it depends on; declare it as"
-              + " 'out "
+              + " ': "
               + file.vajram().outputType().name()
-              + (required == Completion.LATER ? "~~" : "")
+              + (required == Completion.LATER ? "~~" : "~")
               + "' instead");
     }
   }
 
   /**
-   * A Vajram is errable iff it declares {@code `now T?} or completes {@code ~}/{@code ~~} (see
-   * {@link SymbolTable#isErrable}). A non-errable ({@code `now T}) Vajram can't fail, so it can
-   * neither {@code throw} nor ignore the failure of an errable dependency: it must declare that
-   * facet {@code T?} and handle it.
+   * A Vajram is errable iff it declares {@code out T?} or completes {@code ~}/{@code ~~} (see
+   * {@link SymbolTable#isErrable}). A non-errable ({@code out T}) Vajram can't fail, so it can
+   * neither fail ({@code err new ...;}) nor ignore the failure of an errable dependency: it must
+   * declare that facet {@code T?} and handle it.
    */
   private static void checkErrability(VajramFile file, SymbolTable table, Diagnostics diagnostics) {
     VajramDef vajram = file.vajram();
-    if (vajram.outputType().errable() && !VajramAnnotation.has(vajram.outputAnnotations(), "now")) {
-      diagnostics.error(
-          vajram.location(),
-          "Vajram '"
-              + vajram.name()
-              + "' declares 'out "
-              + vajram.outputType().name()
-              + "?' without 'now' - the '?' is redundant because every soon/later vajram is"
-              + " errable; write 'out "
-              + vajram.outputType().name()
-              + "' (or 'out `now "
-              + vajram.outputType().name()
-              + "?' for a sync errable vajram)");
-    }
     if (table.isErrable(file)) {
       return;
     }
     if (vajram.outputBlock() instanceof OutputBlock.Logic logic
-        && logic.body().statements().stream().anyMatch(Statement.Throw.class::isInstance)) {
+        && logic.body().statements().stream().anyMatch(Statement.Fail.class::isInstance)) {
       diagnostics.error(
           vajram.location(),
           "Vajram '"
               + vajram.name()
-              + "' is non-errable ('out `now "
+              + "' is non-errable (': "
               + vajram.outputType().name()
-              + "') so it cannot 'throw' - declare 'out "
+              + "') so it cannot fail with 'err' - declare ': "
               + vajram.outputType().name()
               + "?' or make it async");
     }
     for (ComputedFacet facet : vajram.computedFacets()) {
       if (facet instanceof Dependency dependency
-          && !dependency.type().errable()
+          && !handlesErrors(dependency.type())
           && table.isErrableCallee(file, dependency.invocation().vajramName())) {
+        if (dependency.unnamed()) {
+          diagnostics.error(
+              dependency.location(),
+              "The call to errable '"
+                  + dependency.invocation().vajramName()
+                  + "' from non-errable vajram '"
+                  + vajram.name()
+                  + "' cannot fail it - name the call ('x: T? = "
+                  + dependency.invocation().vajramName()
+                  + "(...);') and handle the error, or make '"
+                  + vajram.name()
+                  + "' errable");
+          continue;
+        }
         diagnostics.error(
             dependency.location(),
             "Dependency '"
@@ -142,9 +177,9 @@ public final class Resolver {
                 + "' from non-errable vajram '"
                 + vajram.name()
                 + "' - declare it as '"
-                + dependency.type().name()
-                + "? "
                 + dependency.name()
+                + ": "
+                + (isCall(dependency.type()) ? "Call<_, T?>" : dependency.type().name() + "?")
                 + "' and handle the error, or make '"
                 + vajram.name()
                 + "' errable");
@@ -158,10 +193,19 @@ public final class Resolver {
               + vajram.name()
               + "' delegates to errable '"
               + delegate.invocation().vajramName()
-              + "' but is non-errable - declare 'out "
+              + "' but is non-errable - declare ': "
               + vajram.outputType().name()
               + "?'");
     }
+  }
+
+  /** {@code T?}, or {@code Call<_, T?>}: the facet holds each response's error for the author. */
+  private static boolean handlesErrors(TypeRef type) {
+    return type.errable() || (isCall(type) && type.typeArgs().get(1).errable());
+  }
+
+  private static boolean isCall(TypeRef type) {
+    return "Call".equals(type.name()) && type.typeArgs().size() == 2;
   }
 
   private static String describe(Completion completion) {
@@ -173,31 +217,26 @@ public final class Resolver {
   }
 
   /**
-   * A Vajram's output completion is {@code `now}, {@code T~} (soon) or {@code T~~} (later); with no
-   * marker it defaults to soon. At most one marker may be given. Returns whether that holds.
+   * A Vajram's output completion is {@code out T} (now), {@code T~} (soon) or {@code T~~} (later):
+   * the number of {@code ~} is how long a caller may wait. {@code `now} is rejected; it is the
+   * default. Returns whether the declaration is valid.
    */
   private static boolean checkOutputCompletionDeclared(VajramDef vajram, Diagnostics diagnostics) {
-    TypeRef output = vajram.outputType();
-    int declared =
-        (VajramAnnotation.has(vajram.outputAnnotations(), "now") ? 1 : 0)
-            + (output.soon() ? 1 : 0)
-            + (output.later() ? 1 : 0);
-    if (declared <= 1) {
+    if (!VajramAnnotation.has(vajram.outputAnnotations(), "now")) {
       return true;
     }
+    TypeRef output = vajram.outputType();
     diagnostics.error(
         vajram.location(),
         "Vajram '"
             + vajram.name()
-            + "' declares conflicting output completions - use at most one of 'out `now "
+            + "' uses `now, which is no longer needed: ': "
             + output.name()
-            + "', 'out "
+            + "' means now. Use ': "
             + output.name()
-            + "~' or 'out "
+            + "~' for soon and ': "
             + output.name()
-            + "~~' (plain 'out "
-            + output.name()
-            + "' means soon)");
+            + "~~' for later");
     return false;
   }
 
@@ -311,10 +350,32 @@ public final class Resolver {
           "Vajram '" + invocation.vajramName() + "' is not defined in this compilation");
       return;
     }
+    if (InlineCallValidator.bindsByPosition(callee)) {
+      diagnostics.error(
+          invocation.location(),
+          "'"
+              + callee.vajram().name()
+              + "' binds its inputs by position (they are separated by ','), and cannot be called as"
+              + " a dependency or delegated to yet: call it inline, inside an expression");
+    }
+    java.util.Set<String> given = new java.util.HashSet<>();
+    for (var resolver : invocation.resolvers()) {
+      for (String input : resolver.targetInputs()) {
+        if (callee.vajram().inputs().stream().noneMatch(decl -> decl.name().equals(input))) {
+          diagnostics.error(
+              invocation.location(),
+              "'" + callee.vajram().name() + "' has no input '" + input + "'");
+        } else if (!given.add(input)) {
+          diagnostics.error(
+              invocation.location(),
+              "Input '" + input + "' of '" + callee.vajram().name() + "' is given twice");
+        }
+      }
+    }
     checkCallerPermitted(caller, callee, invocation.location(), diagnostics);
   }
 
-  private static void checkCallerPermitted(
+  static void checkCallerPermitted(
       VajramFile caller, VajramFile callee, SourceLocation location, Diagnostics diagnostics) {
     if (callee.vajram().callers() instanceof Callers.Named named
         && named.callers().stream()
@@ -328,6 +389,38 @@ public final class Resolver {
               + "' (callers: "
               + named.callers().stream().map(Callers.Caller::name).toList()
               + ")");
+      return;
+    }
+    if (callee.vajram().callers() instanceof Callers.Public
+        || callee.vajram().callers() instanceof Callers.Named) {
+      return;
+    }
+    // A level; without `permit`, a vajram is module.
+    String level =
+        callee.vajram().callers() instanceof Callers.Level declared
+            ? declared.level()
+            : Callers.Level.MODULE;
+    boolean permitted =
+        switch (level) {
+          case Callers.Level.PRIVATE -> caller.sourcePath().equals(callee.sourcePath());
+          case Callers.Level.PACKAGE -> caller.packageSegments().equals(callee.packageSegments());
+          default -> true; // module: every vajram in this compilation unit
+        };
+    if (!permitted) {
+      diagnostics.error(
+          location,
+          "Vajram '"
+              + callee.vajram().name()
+              + "' can only be called "
+              + (level.equals(Callers.Level.PRIVATE)
+                  ? "from its own file"
+                  : "from package '" + String.join(".", callee.packageSegments()) + "'")
+              + (callee.vajram().callers() == null
+                  ? " (no 'permit' means module)"
+                  : " (permit " + level + ")")
+              + ", not from '"
+              + caller.vajram().name()
+              + "'");
     }
   }
 

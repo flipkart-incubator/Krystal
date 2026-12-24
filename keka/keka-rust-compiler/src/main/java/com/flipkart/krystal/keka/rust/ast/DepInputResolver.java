@@ -1,5 +1,6 @@
 package com.flipkart.krystal.keka.rust.ast;
 
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -14,8 +15,22 @@ public sealed interface DepInputResolver {
 
   boolean fanout();
 
-  record Stat(List<String> targetInputs, boolean fanout, List<Expr> values)
-      implements DepInputResolver {}
+  /**
+   * {@code mutableBorrows.get(i)}: whether {@code values.get(i)} was written {@code *x} - passed to
+   * the dependency as a write borrow.
+   */
+  record Stat(
+      List<String> targetInputs, boolean fanout, List<Expr> values, List<Boolean> mutableBorrows)
+      implements DepInputResolver {
+
+    public Stat(List<String> targetInputs, boolean fanout, List<Expr> values) {
+      this(targetInputs, fanout, values, Collections.nCopies(values.size(), false));
+    }
+
+    public boolean isMutableBorrow(int index) {
+      return index < mutableBorrows.size() && mutableBorrows.get(index);
+    }
+  }
 
   record Func(List<String> targetInputs, boolean fanout, LogicBlock body)
       implements DepInputResolver {}

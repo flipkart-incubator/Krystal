@@ -1,0 +1,68 @@
+package keka_samples.ledger;
+
+// An object model: it has identity. It is never copied, and is equal only to itself.
+`obj
+model Session(user: string)
+
+// An object model whose values must be ended explicitly: every transaction must be committed or
+// rolled back, exactly once. Its body declares its methods.
+`obj `explicitEnd(Must)
+model Transaction(id: string; account: string) {
+  // A method: `this` is a read borrow of the transaction, and its fields are read by name.
+  vj describe(): string { id + " on " + account }
+
+  // Ending vajrams take the transaction over and end it: it cannot be used afterwards.
+  *end commit(debited: string): Receipt {
+    new Receipt(transactionId = id; account = debited)
+  }
+
+  *end rollback(reason: string): void {}
+
+  // The default end: only the runtime calls it, for a transaction that was neither committed nor
+  // rolled back because its block failed.
+  *end { }
+}
+
+// A value model: compared by its contents.
+`val
+model Receipt(transactionId: string; account: string)
+
+// Two sessions for the same user are still two different objects. Prints false.
+// Run:
+// ./gradlew :keka:keka-samples:runVajram -Pvajram=sameSession -PvajramArgs="--user ram"
+vj sameSession(user: string): bool~<>
+    permit `outsideProcess public {
+  first: Session = new Session(user = user);
+  second: Session = new Session(user = user);
+
+  ~{
+    first eq second
+  }
+}
+
+// Returning a transaction transfers ownership of it to the caller.
+vj begin(account: string): Transaction {
+  new Transaction(id = "tx-1"; account = account)
+}
+
+// Works inside the caller's transaction, which it receives as a write borrow (`*T`). Calling an
+// method of the transaction delegates the output to it.
+vj debit(tx: *Transaction; amountMinor: int64): string {
+  tx.describe()
+}
+
+// The compiler checks that `tx` is ended exactly once, after every other use of it: `receipt`
+// depends on `debited`, so `commit` runs after `debit` has finished with its borrow. Committing is
+// an effect, and `transfer` is public, so it must say so: `*vj`. Prints "tx-1 on acc-1".
+// Run:
+// ./gradlew :keka:keka-samples:runVajram -Pvajram=transfer -PvajramArgs="--account acc-1"
+*vj transfer(account: string): string~<>
+    permit `outsideProcess public {
+  tx: *Transaction = begin(account = account);
+  debited: string = debit(tx = *tx; amountMinor = 150);
+  receipt: Receipt = tx.commit(debited = debited);
+
+  ~{
+    receipt.account
+  }
+}

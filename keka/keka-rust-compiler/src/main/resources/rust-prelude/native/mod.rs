@@ -3,9 +3,11 @@
 
 mod errable;
 mod error;
+mod same;
 
 pub use errable::{Errable, ErrableBatch};
-pub use error::{nil, VajramError};
+pub use error::{lang_errors, nil, DivideByZero, ErrModel, ErrValue, Overflow, Unknown, VajramError};
+pub use same::Same;
 
 /// One element of a `Call<_, T>...` fanout: a response paired with the request that produced it.
 #[derive(Debug, Clone)]
@@ -108,4 +110,71 @@ impl ConsoleWriter for StdOut {
     fn println(&self, message: String) {
         println!("{}", message);
     }
+}
+
+/// Operators on built-in types (see "Operators" in the language spec). Operands may arrive as
+/// values or as references, so `v::<T, _>(x)` reads either as a `T`.
+pub trait AsVal<T> {
+    fn val(self) -> T;
+}
+
+impl<T: Copy> AsVal<T> for T {
+    fn val(self) -> T {
+        self
+    }
+}
+
+impl<T: Copy> AsVal<T> for &T {
+    fn val(self) -> T {
+        *self
+    }
+}
+
+pub fn v<T: Copy, A: AsVal<T>>(a: A) -> T {
+    a.val()
+}
+
+/// Integer arithmetic that reports overflow and division by zero instead of panicking.
+pub trait CheckedInt: Copy {
+    fn checked_add_k(self, other: Self) -> Option<Self>;
+    fn checked_sub_k(self, other: Self) -> Option<Self>;
+    fn checked_mul_k(self, other: Self) -> Option<Self>;
+    fn checked_div_k(self, other: Self) -> Option<Self>;
+    fn checked_rem_k(self, other: Self) -> Option<Self>;
+}
+
+macro_rules! checked_int {
+    ($($t:ty),*) => {$(
+        impl CheckedInt for $t {
+            fn checked_add_k(self, other: Self) -> Option<Self> { self.checked_add(other) }
+            fn checked_sub_k(self, other: Self) -> Option<Self> { self.checked_sub(other) }
+            fn checked_mul_k(self, other: Self) -> Option<Self> { self.checked_mul(other) }
+            fn checked_div_k(self, other: Self) -> Option<Self> { self.checked_div(other) }
+            fn checked_rem_k(self, other: Self) -> Option<Self> { self.checked_rem(other) }
+        }
+    )*};
+}
+
+checked_int!(i32, i64, i128, u32, u64, u128);
+
+/// Integer `+`, `sub` and `mul`: overflow fails the element.
+pub fn add<T: CheckedInt>(a: T, b: T) -> Result<T, VajramError> {
+    a.checked_add_k(b).ok_or_else(|| VajramError::of(Overflow))
+}
+
+pub fn sub<T: CheckedInt>(a: T, b: T) -> Result<T, VajramError> {
+    a.checked_sub_k(b).ok_or_else(|| VajramError::of(Overflow))
+}
+
+pub fn mul<T: CheckedInt>(a: T, b: T) -> Result<T, VajramError> {
+    a.checked_mul_k(b).ok_or_else(|| VajramError::of(Overflow))
+}
+
+/// Integer `div` and `rem` are errable: they fail on a zero divisor (and on overflow).
+pub fn div<T: CheckedInt>(a: T, b: T) -> Result<T, VajramError> {
+    a.checked_div_k(b).ok_or_else(|| VajramError::of(DivideByZero))
+}
+
+pub fn rem<T: CheckedInt>(a: T, b: T) -> Result<T, VajramError> {
+    a.checked_rem_k(b).ok_or_else(|| VajramError::of(DivideByZero))
 }

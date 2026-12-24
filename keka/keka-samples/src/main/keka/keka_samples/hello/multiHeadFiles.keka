@@ -1,35 +1,31 @@
 package keka_samples.hello;
 
-import vajram headFile from keka_samples.HeadFile;
-import vajram concatStrings from lang.strings;
+import vj headFile from keka_samples.HeadFile;
+import vj concatStrings from lang.strings;
 
 // Run:
 // ./gradlew :keka:keka-samples:runVajram
 //    -Pvajram=multiHeadFiles -PvajramArgs="--separator | --filePath /path/to/file"
-vajram multiHeadFiles(string separator, string filePath)
-    out string
-    permit callers `outsideProcess public {
-  string... files = [filePath, filePath];
+vj multiHeadFiles(separator: string; filePath: string): string~<>
+    permit `outsideProcess public {
+  files: string... = [filePath, filePath];
 
-  string... filesContent = ...headFile(numChars = 100; filePath =... files);
+  filesContent: string... = ...headFile(numChars = 100; filePath =... files);
 
-  string concatStrings = concatStrings(strings = filesContent; separator = separator);
+  concatStrings: string = concatStrings(strings = filesContent; separator = separator);
 
-  {
-    concatStrings
-  }
+  concatStrings
 }
 
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=twoHeadFiles
 //    -PvajramArgs="--separator | --filePath1 /path/to/first --filePath2 /path/to/second"
-vajram twoHeadFiles(string separator, string filePath1, string filePath2)
-    out string
-    permit callers `outsideProcess public {
-  string filesContent1 = headFile(numChars = 100; filePath = filePath1);
-  string filesContent2 = headFile(numChars = 100; filePath = filePath2);
+vj twoHeadFiles(separator: string; filePath1: string; filePath2: string): string~<>
+    permit `outsideProcess public {
+  filesContent1: string = headFile(numChars = 100; filePath = filePath1);
+  filesContent2: string = headFile(numChars = 100; filePath = filePath2);
 
-  out concatStrings(
+  concatStrings(
       strings = [filesContent1, filesContent2];
-      separator = separator);
+      separator = separator)
 }

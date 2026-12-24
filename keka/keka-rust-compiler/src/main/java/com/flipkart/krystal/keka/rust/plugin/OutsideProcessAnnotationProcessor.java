@@ -40,8 +40,7 @@ public final class OutsideProcessAnnotationProcessor implements VajramAnnotation
                     return true;
                   }
                   context.error(
-                      file.vajram().location(),
-                      "`outsideProcess must annotate a public callers declaration");
+                      file.vajram().location(), "`outsideProcess must annotate a public permit");
                   return false;
                 })
             .filter(
