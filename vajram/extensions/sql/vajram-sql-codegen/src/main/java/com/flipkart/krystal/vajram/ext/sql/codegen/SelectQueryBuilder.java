@@ -1,7 +1,5 @@
 package com.flipkart.krystal.vajram.ext.sql.codegen;
 
-import static com.flipkart.krystal.codegen.common.models.Constants.EMPTY_CODE_BLOCK;
-
 import com.flipkart.krystal.vajram.ext.sql.codegen.SqlQueryModel.JoinRelation;
 import com.flipkart.krystal.vajram.ext.sql.codegen.SqlQueryModel.JoinSqlResult;
 import com.flipkart.krystal.vajram.ext.sql.codegen.SqlQueryModel.ScalarColumn;
@@ -292,6 +290,9 @@ public final class SelectQueryBuilder {
    * Appends {@code WHERE ...} clauses. Supports simple AND predicates and OR-grouped predicates.
    * When {@code qualified} is {@code true}, column names are prefixed with the table name from
    * {@link WhereLeaf#inTableName()}.
+   *
+   * <p>Callers concatenate the returned expression with the rest of the query. So when there are no
+   * conditions, this returns an empty string literal rather than an empty code block.
    */
   private static CodeBlock getWhere(List<WhereInput> whereInputs, boolean qualified) {
     List<CodeBlock> topLevelClauses = new ArrayList<>();
@@ -325,7 +326,7 @@ public final class SelectQueryBuilder {
       return CodeBlock.of(
           "$S + $L", " WHERE ", joinSqlCodeBlocks(topLevelClauses, CodeBlock.of("$S", " AND ")));
     } else {
-      return EMPTY_CODE_BLOCK;
+      return CodeBlock.of("$S", "");
     }
   }
 
