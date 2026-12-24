@@ -35,8 +35,8 @@ import org.jspecify.annotations.Nullable;
  * <ul>
  *   <li>A mutable borrow is marked at the call site ({@code x = *name}, {@code x.*op()}), only for
  *       an input declared {@code *T}, and only of a value declared {@code *T}.
- *   <li>A call that receives a mutable borrow of a value cannot run concurrently, in the facet
- *       graph, with anything else that uses that value.
+ *   <li>A call that receives a write borrow of a value cannot run concurrently, in the facet graph,
+ *       with anything else that uses that value.
  *   <li>{@code `own} is written only on object types.
  *   <li>Every {@code `explicitEnd(Must)} value the vajram owns is ended by one of its model's
  *       ending vajrams or moved - into an {@code `own} input, into a model, or returned - exactly
@@ -221,7 +221,7 @@ final class OwnershipValidator {
                     + input.name()
                     + "' of '"
                     + invocation.vajramName()
-                    + "' is a mutable borrow: resolve it with '*name' naming a mutable value");
+                    + "' is a write borrow: resolve it with '*name' naming a mutable value");
           }
           continue;
         }
@@ -242,13 +242,13 @@ final class OwnershipValidator {
                   + input.name()
                   + "' of '"
                   + invocation.vajramName()
-                  + "' is a mutable borrow: write '*"
+                  + "' is a write borrow: write '*"
                   + describe(value)
                   + "' at the call site so the possible change is visible");
         } else if (marked && !mutableBorrow) {
           diagnostics.error(
               invocation.location(),
-              "'*' lends a mutable borrow, but input '"
+              "'*' passes a write borrow, but input '"
                   + input.name()
                   + "' of '"
                   + invocation.vajramName()
@@ -269,11 +269,11 @@ final class OwnershipValidator {
     if (fanout) {
       diagnostics.error(
           location,
-          "A mutable borrow cannot be lent to a fanout: the fanned calls run concurrently");
+          "A write borrow cannot be passed to a fanout: the fanned calls run concurrently");
       return;
     }
     if (!(value instanceof Expr.VarUse use)) {
-      diagnostics.error(location, "Only a named value can be lent as a mutable borrow ('*name')");
+      diagnostics.error(location, "Only a named value can be passed as a write borrow ('*name')");
       return;
     }
     TypeRef type = declaredTypes.get(use.name());
@@ -282,7 +282,7 @@ final class OwnershipValidator {
           location,
           "'"
               + use.name()
-              + "' is not mutable, so it cannot be lent as a mutable borrow - declare it '"
+              + "' is not mutable, so it cannot be passed as a write borrow - declare it '"
               + use.name()
               + ": *"
               + (type == null ? "T" : type.name())
@@ -307,9 +307,9 @@ final class OwnershipValidator {
             location,
             "'"
                 + user
-                + "' lends '"
+                + "' gets a write borrow of '"
                 + use.name()
-                + "' as a mutable borrow while '"
+                + "' while '"
                 + otherUser
                 + "' also uses it, and the two can run concurrently - order them with a"
                 + " dependency between them");

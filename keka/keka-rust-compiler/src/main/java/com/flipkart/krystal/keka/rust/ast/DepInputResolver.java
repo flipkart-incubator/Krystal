@@ -16,8 +16,8 @@ public sealed interface DepInputResolver {
   boolean fanout();
 
   /**
-   * {@code mutableBorrows.get(i)}: whether {@code values.get(i)} was written {@code *x} - lent to
-   * the dependency as a mutable borrow.
+   * {@code mutableBorrows.get(i)}: whether {@code values.get(i)} was written {@code *x} - passed to
+   * the dependency as a write borrow.
    */
   record Stat(
       List<String> targetInputs, boolean fanout, List<Expr> values, List<Boolean> mutableBorrows)

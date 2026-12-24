@@ -1268,7 +1268,7 @@ class RustCompilerGoldenTest {
                 "`val model A(x: string)\nvj v(a: `own A): void {{ }}\n",
                 "`own on input 'a' has no effect"),
             new Case("`val `own model A(x: string)\n", "cannot be applied to a model"),
-            // Mutable borrows.
+            // Write borrows.
             new Case(
                 list
                     + "vj v(): string { items: *List<Item> = []; r: string = fill(items = *items); r }\n",

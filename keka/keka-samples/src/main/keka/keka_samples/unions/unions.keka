@@ -27,7 +27,7 @@ model Upi(vpa: string)
 }
 
 // No enums: a union whose variants have no fields serves as one.
-`val `union model Visibility {
+`val `union  model Visibility {
   Public();
   Friends();
   Private();

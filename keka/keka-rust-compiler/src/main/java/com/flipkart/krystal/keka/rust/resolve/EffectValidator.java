@@ -161,10 +161,10 @@ public final class EffectValidator {
   }
 
   /**
-   * Whether a vajram has an effect beyond what it is lent: a declared {@code *vajram}, consuming an
-   * {@code `own} input, or a dependency that does. A callee whose only effect is mutating a value
-   * it is lent changes the caller's data - an effect for the caller only if that data is itself
-   * borrowed, which the caller's own mutable input already shows.
+   * Whether a vajram has an effect beyond its write borrows: a declared {@code *vajram}, consuming
+   * an {@code `own} input, or a dependency that does. A callee whose only effect is writing a value
+   * it has a write borrow of changes the caller's data - an effect for the caller only if that data
+   * is itself borrowed, which the caller's own mutable input already shows.
    */
   private boolean hasExternalEffect(String vajramName, Set<String> visiting) {
     Boolean known = externalEffects.get(vajramName);

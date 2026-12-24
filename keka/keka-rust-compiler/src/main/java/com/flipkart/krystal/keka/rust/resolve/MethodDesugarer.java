@@ -36,10 +36,10 @@ import org.jspecify.annotations.Nullable;
  *
  * <ul>
  *   <li>A method {@code op} of model {@code M} becomes a vajram named {@code M.op} whose first
- *       input is {@code this}: an immutable borrow of the value ({@code this: M}), a mutable borrow
- *       for a method declared {@code *op} ({@code this: *M}), or the value itself for an ending
- *       vajram ({@code this: `own M}). The default end borrows it mutably. Fields read by name
- *       become {@code this.field}.
+ *       input is {@code this}: a read borrow of the value ({@code this: M}), a write borrow for a
+ *       method declared {@code *op} ({@code this: *M}), or the value itself for an ending vajram
+ *       ({@code this: `own M}). The default end borrows it mutably. Fields read by name become
+ *       {@code this.field}.
  *   <li>A call on a value of a model, {@code x.op(a = 1)}, becomes a call of that vajram, {@code
  *       M.op(this = x; a = 1)}. A facet that is a single such call is a dependency, and output
  *       logic that is a single such call delegates, as for any vajram call.
@@ -534,7 +534,7 @@ public final class MethodDesugarer {
     } else if (!method.mutableThis() && accessor == Accessor.DOT_MUTABLE) {
       diagnostics.error(
           location,
-          "'.*' lends the value as a mutable borrow, but method '"
+          "'.*' passes the value as a write borrow, but method '"
               + vajramName
               + "' is not declared '*"
               + call.name()

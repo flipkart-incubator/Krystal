@@ -8,7 +8,7 @@ model Session(user: string)
 // rolled back, exactly once. Its body declares its methods.
 `obj `explicitEnd(Must)
 model Transaction(id: string; account: string) {
-  // A method: `this` is an immutable borrow of the transaction, and its fields are read by name.
+  // A method: `this` is a read borrow of the transaction, and its fields are read by name.
   vj describe(): string { id + " on " + account }
 
   // Ending vajrams take the transaction over and end it: it cannot be used afterwards.
@@ -45,7 +45,7 @@ vj begin(account: string): Transaction {
   new Transaction(id = "tx-1"; account = account)
 }
 
-// Works inside the caller's transaction, which it receives as a mutable borrow (`*T`). Calling an
+// Works inside the caller's transaction, which it receives as a write borrow (`*T`). Calling an
 // method of the transaction delegates the output to it.
 vj debit(tx: *Transaction; amountMinor: int64): string {
   tx.describe()

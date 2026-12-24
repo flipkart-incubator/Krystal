@@ -7,7 +7,7 @@ import org.jspecify.annotations.Nullable;
  * Grammar rule {@code type} (plus {@code non_param_type} and {@code errableType}): a possibly
  * generic, possibly errable/soon type reference, e.g. {@code Set<string>}, {@code ProductDetails?},
  * {@code Map<#batch, ProductDetails>~}, {@code string~~}. {@code mutable} is the leading {@code *}
- * ({@code *List<string>}): on an input it is a mutable borrow, on a facet or local a mutable value.
+ * ({@code *List<string>}): on an input it is a write borrow, on a facet or local a mutable value.
  * {@code domain} is the error domain written after {@code ?}, {@code ~} or {@code ~~} ({@code
  * User?<NotFound>}), or null when none is written. {@code vajramType} is set for the type of a
  * lambda, {@code vj (u: User): bool}, whose {@code name} is {@code vj}; {@code mutable} is then the
