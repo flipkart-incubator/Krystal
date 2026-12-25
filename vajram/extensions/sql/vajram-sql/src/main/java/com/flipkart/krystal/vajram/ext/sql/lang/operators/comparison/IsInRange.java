@@ -26,6 +26,11 @@ import java.lang.annotation.Target;
  *   <li>{@code Range.open(a, b)} → {@code column > $1 AND column < $2}
  *   <li>{@code Range.closedOpen(a, b)} → {@code column >= $1 AND column < $2}
  *   <li>{@code Range.openClosed(a, b)} → {@code column > $1 AND column <= $2}
+ *   <li>{@code Range.atLeast(a)} → {@code column >= $1}
+ *   <li>{@code Range.greaterThan(a)} → {@code column > $1}
+ *   <li>{@code Range.atMost(b)} → {@code column <= $1}
+ *   <li>{@code Range.lessThan(b)} → {@code column < $1}
+ *   <li>{@code Range.all()} → {@code TRUE}
  * </ul>
  *
  * <p>Usage:

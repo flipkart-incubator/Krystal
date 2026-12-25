@@ -31,9 +31,10 @@ these classes:
 | `SqlQueryModel`        | Immutable data records that represent a parsed SQL SELECT query                    |
 | `SqlModelParser`       | Reads annotations from source elements and produces `SqlQueryModel` records         |
 | `SqlQueryBuilder`      | Accepts `SqlQueryModel` records and produces SQL SELECT query strings               |
-| `WhereOperator`        | Interface for WHERE clause operators — `toSql` for SQL generation, `getJavaParamAccessors` for runtime parameter extraction |
+| `WhereOperator`        | Interface for WHERE clause operators — `toSql` for SQL generation, `getJavaParamAccessor` for runtime parameter extraction |
 | `SimpleWhereOperator`  | Implements `WhereOperator` for simple comparisons (`=`, `>`, `>=`, `<`, `<=`)      |
-| `RangeWhereOperator`   | Implements `WhereOperator` for `@IsInRange` — generates dual-bound SQL with runtime-adaptive open/closed comparison |
+| `RangeWhereOperator`   | Implements `WhereOperator` for `@IsInRange` — generates SQL which adapts at runtime to the bounds that the range has, and to whether they are open or closed |
+| `SqlParamIndex`        | Numbers the parameter placeholders — with constants, or at runtime after a condition whose parameter count is dynamic |
 
 ### INSERT support
 
@@ -133,7 +134,7 @@ Builds a flat `SELECT ... FROM ... WHERE ... ORDER BY ... LIMIT ...` statement f
 that contain only scalar columns (no `List<AnotherSelection>` joins).
 
 ```
-buildSimpleSql(SelectionInfo, List<WhereInput>, List<ORDER>, int limit)
+buildSimpleSql(SelectionInfo, List<WhereInput>, List<ORDER>, int limit, SqlDriverConfig)
 → "SELECT id, name, email AS contactEmail FROM users WHERE id = $1 LIMIT 1"
 ```
 
@@ -282,7 +283,7 @@ List<WhereInput> whereInputs = parser.collectWhereInputs(vajramInfo);
 SelectionInfo selection = /* build from parser methods */;
 
 // Generate SQL
-String sql = SqlQueryBuilder.buildSimpleSql(selection, whereInputs, orderBys, limit);
+String sql = SqlQueryBuilder.buildSimpleSql(selection, whereInputs, orderBys, limit, sqlDriverConfig);
 // or
-JoinSqlResult result = SqlQueryBuilder.buildJoinSql(selection, whereInputs, orderBys, limit, isList);
+JoinSqlResult result = SqlQueryBuilder.buildJoinSql(selection, whereInputs, orderBys, limit, isList, sqlDriverConfig);
 ```

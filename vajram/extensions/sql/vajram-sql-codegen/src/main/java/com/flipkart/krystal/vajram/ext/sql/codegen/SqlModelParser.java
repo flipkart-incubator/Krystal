@@ -65,11 +65,9 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 public final class SqlModelParser {
 
   private final CodeGenUtility util;
-  private final SqlDriverConfig sqlParamPrinter;
 
-  public SqlModelParser(VajramCodeGenUtility vajramUtil, SqlDriverConfig sqlParamPrinter) {
+  public SqlModelParser(VajramCodeGenUtility vajramUtil) {
     this.util = vajramUtil.codegenUtil();
-    this.sqlParamPrinter = sqlParamPrinter;
   }
 
   // ─── Trait result type ────────────────────────────────────────────────────────
@@ -256,32 +254,32 @@ public final class SqlModelParser {
    */
   public WhereOperator resolveComparisonOperator(ExecutableElement method) {
     if (method.getAnnotation(IsEqualTo.class) != null) {
-      return new SimpleWhereOperator("=", sqlParamPrinter);
+      return new SimpleWhereOperator("=");
     }
     if (method.getAnnotation(IsGreaterThan.class) != null) {
       validateComparableType(method, "@IsGreaterThan");
-      return new SimpleWhereOperator(">", sqlParamPrinter);
+      return new SimpleWhereOperator(">");
     }
     if (method.getAnnotation(IsGreaterThanOrEqual.class) != null) {
       validateComparableType(method, "@IsGreaterThanOrEqual");
-      return new SimpleWhereOperator(">=", sqlParamPrinter);
+      return new SimpleWhereOperator(">=");
     }
     if (method.getAnnotation(IsLessThan.class) != null) {
       validateComparableType(method, "@IsLessThan");
-      return new SimpleWhereOperator("<", sqlParamPrinter);
+      return new SimpleWhereOperator("<");
     }
     if (method.getAnnotation(IsLessThanOrEqual.class) != null) {
       validateComparableType(method, "@IsLessThanOrEqual");
-      return new SimpleWhereOperator("<=", sqlParamPrinter);
+      return new SimpleWhereOperator("<=");
     }
     if (method.getAnnotation(IsInRange.class) != null) {
       validateRangeType(method);
-      return new RangeWhereOperator(sqlParamPrinter);
+      return new RangeWhereOperator();
     }
     util.error(
         "No comparison operator annotation such as @IsEqualTo, @IsGreaterThan, @IsLessThan, @IsInRange, etc. has been found",
         method);
-    return new SimpleWhereOperator("<UNKNOWN_OPERATOR>", sqlParamPrinter);
+    return new SimpleWhereOperator("<UNKNOWN_OPERATOR>");
   }
 
   private static final Set<TypeKind> COMPARABLE_PRIMITIVES =

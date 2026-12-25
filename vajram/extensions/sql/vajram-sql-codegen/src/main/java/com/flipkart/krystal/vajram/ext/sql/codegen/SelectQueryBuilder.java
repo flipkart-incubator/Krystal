@@ -11,7 +11,6 @@ import com.flipkart.krystal.vajram.ext.sql.lang.ORDER;
 import com.palantir.javapoet.CodeBlock;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Builds SQL query strings from parsed {@link SqlQueryModel} records.
@@ -23,9 +22,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  *
  * <ol>
  *   <li><b>Simple</b> — scalar-only projection, single or multiple rows ({@link
- *       #buildSimpleSql(SelectionInfo, List, List, int)})
+ *       #buildSimpleSql(SelectionInfo, List, List, int, SqlDriverConfig)})
  *   <li><b>JOIN</b> — projection with at least one {@code List<AnotherProjection>} field ({@link
- *       #buildJoinSql(SelectionInfo, List, List, int, boolean)})
+ *       #buildJoinSql(SelectionInfo, List, List, int, boolean, SqlDriverConfig)})
  * </ol>
  */
 public final class SelectQueryBuilder {
@@ -39,9 +38,14 @@ public final class SelectQueryBuilder {
    *
    * @param orderBys trait-level ORDER BY terms; empty list means no ORDER BY is appended
    * @param limit trait-level LIMIT value; {@code -1} means no LIMIT is appended
+   * @param sqlDriverConfig decides the placeholders of the parameters
    */
   public static CodeBlock buildSimpleSql(
-      SelectionInfo proj, List<WhereInput> whereInputs, List<ORDER> orderBys, int limit) {
+      SelectionInfo proj,
+      List<WhereInput> whereInputs,
+      List<ORDER> orderBys,
+      int limit,
+      SqlDriverConfig sqlDriverConfig) {
     List<String> cols = new ArrayList<>();
     for (ScalarColumn col : proj.scalars()) {
       cols.add(colExpr(col.columnName(), col.methodName()));
@@ -50,7 +54,7 @@ public final class SelectQueryBuilder {
     sql.add(
         "$S + $L",
         CodeBlock.of("SELECT $L FROM $L", String.join(", ", cols), proj.tableName()),
-        getWhere(whereInputs, false));
+        getWhere(whereInputs, false, sqlDriverConfig));
     if (!orderBys.isEmpty()) {
       List<String> parts = new ArrayList<>();
       for (ORDER ob : orderBys) {
@@ -82,13 +86,15 @@ public final class SelectQueryBuilder {
    * @param traitOrderBys trait-level ORDER BY terms applied to the parent table; empty = none
    * @param traitLimit trait-level LIMIT; {@code -1} = no trait-level limit
    * @param isListTrait {@code true} when the trait return type is {@code List<T>}
+   * @param sqlDriverConfig decides the placeholders of the parameters
    */
   public static JoinSqlResult buildJoinSql(
       SelectionInfo selection,
       List<WhereInput> whereInputs,
       List<ORDER> traitOrderBys,
       int traitLimit,
-      boolean isListTrait) {
+      boolean isListTrait,
+      SqlDriverConfig sqlDriverConfig) {
     String parentPkCol = selection.parentPkColumn();
     String parentPkAlias = parentPkCol != null ? selection.tableName() + "_" + parentPkCol : null;
 
@@ -169,7 +175,7 @@ public final class SelectQueryBuilder {
               .add(
                   "$S + $L",
                   CodeBlock.of("SELECT * FROM $L", selection.tableName()),
-                  getWhere(whereInputs, false));
+                  getWhere(whereInputs, false, sqlDriverConfig));
       if (!traitOrderBys.isEmpty()) {
         List<String> parts = new ArrayList<>();
         for (ORDER ob : traitOrderBys) {
@@ -245,7 +251,7 @@ public final class SelectQueryBuilder {
       }
     }
 
-    sql.add(" + $L", getWhere(whereInputs, true));
+    sql.add(" + $L", getWhere(whereInputs, true, sqlDriverConfig));
 
     // ORDER BY: trait-level (parent table) first, then join-level (child tables).
     List<String> orderByParts = new ArrayList<>();
@@ -298,9 +304,10 @@ public final class SelectQueryBuilder {
    * <p>Callers concatenate the returned expression with the rest of the query. So when there are no
    * conditions, this returns an empty string literal rather than an empty code block.
    */
-  private static CodeBlock getWhere(List<WhereInput> whereInputs, boolean qualified) {
+  private static CodeBlock getWhere(
+      List<WhereInput> whereInputs, boolean qualified, SqlDriverConfig sqlDriverConfig) {
     List<CodeBlock> topLevelClauses = new ArrayList<>();
-    AtomicInteger idx = new AtomicInteger();
+    SqlParamIndex idx = new SqlParamIndex(sqlDriverConfig);
     for (WhereInput wi : whereInputs) {
       if (wi.isOr()) {
         List<CodeBlock> orBranches = new ArrayList<>();

@@ -5,9 +5,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.flipkart.krystal.codegen.common.processors.ModelGenProcessor;
 import com.flipkart.krystal.vajram.codegen.processor.VajramModelGenProcessor;
 import com.flipkart.krystal.vajram.codegen.processor.VajramWrapperGenProcessor;
+import com.google.common.collect.Range;
+import io.vertx.sqlclient.Tuple;
 import java.io.IOException;
 import java.io.StringWriter;
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.net.URI;
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -16,6 +19,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.tools.Diagnostic.Kind;
 import javax.tools.DiagnosticCollector;
@@ -26,7 +31,9 @@ import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * Verifies the code generated for the filters of {@code @SELECT} traits. Like the real build, each
@@ -51,6 +58,7 @@ class SelectFilterCodegenTest {
       import com.flipkart.krystal.vajram.ext.sql.lang.operators.comparison.*;
       import com.flipkart.krystal.vajram.ext.sql.lang.operators.logical.*;
       import com.flipkart.krystal.vajram.ext.sql.model.*;
+      import com.google.common.collect.Range;
       import java.util.List;
 
       """;
@@ -68,6 +76,7 @@ class SelectFilterCodegenTest {
           public interface Person extends TableModel {
             @PrimaryKey long id();
             String name();
+            long age();
             @IncomingForeignKey List<Purchase> purchases();
           }
           """,
@@ -135,6 +144,27 @@ class SelectFilterCodegenTest {
           @ModelRoot
           public interface IdAndNameOrNameFilter extends SqlOrPredicate {
             IdAndNameFilter byIdAndName();
+            NameFilter byName();
+          }
+          """,
+          """
+          @ModelRoot
+          @WHERE(inTable = Person.class)
+          public interface AgeFilter extends ColumnPredicate {
+            @Column("age") @IsInRange Range<Long> ageIn();
+          }
+          """,
+          """
+          @ModelRoot
+          @WHERE(inTable = Person.class)
+          public interface IdRangeFilter extends ColumnPredicate {
+            @Column("id") @IsInRange Range<Long> idIn();
+          }
+          """,
+          """
+          @ModelRoot
+          public interface AgeOrNameFilter extends SqlOrPredicate {
+            AgeFilter byAge();
             NameFilter byName();
           }
           """,
@@ -272,6 +302,84 @@ class SelectFilterCodegenTest {
                 + LEFT_JOIN);
   }
 
+  private static Stream<Arguments> rangeFilters() {
+    Range<Long> closed = Range.closed(3L, 5L);
+    Range<Long> atLeast = Range.atLeast(3L);
+    Range<Long> greaterThan = Range.greaterThan(3L);
+    Range<Long> atMost = Range.atMost(5L);
+    Range<Long> lessThan = Range.lessThan(5L);
+    Range<Long> all = Range.all();
+    String single = "AgeFilter where();";
+    String between =
+        "NameFilter where(); @IfAbsent(FAIL) AgeFilter and(); @IfAbsent(FAIL) IdFilter and2();";
+    String twoRanges =
+        "AgeFilter where(); @IfAbsent(FAIL) IdRangeFilter and(); @IfAbsent(FAIL) NameFilter and2();";
+    String inOr = "AgeOrNameFilter where(); @IfAbsent(FAIL) IdFilter and();";
+    return Stream.of(
+        Arguments.of(single, closed, all, "age >= $1 AND age <= $2", List.of(3L, 5L)),
+        Arguments.of(single, Range.open(3L, 5L), all, "age > $1 AND age < $2", List.of(3L, 5L)),
+        Arguments.of(single, atLeast, all, "age >= $1", List.of(3L)),
+        Arguments.of(single, greaterThan, all, "age > $1", List.of(3L)),
+        Arguments.of(single, atMost, all, "age <= $1", List.of(5L)),
+        Arguments.of(single, lessThan, all, "age < $1", List.of(5L)),
+        Arguments.of(single, all, all, "TRUE", List.of()),
+        Arguments.of(
+            between,
+            closed,
+            all,
+            "name = $1 AND age >= $2 AND age <= $3 AND id = $4",
+            List.of("a", 3L, 5L, 7L)),
+        Arguments.of(
+            between, atMost, all, "name = $1 AND age <= $2 AND id = $3", List.of("a", 5L, 7L)),
+        Arguments.of(between, all, all, "name = $1 AND TRUE AND id = $2", List.of("a", 7L)),
+        Arguments.of(
+            twoRanges,
+            closed,
+            closed,
+            "age >= $1 AND age <= $2 AND id >= $3 AND id <= $4 AND name = $5",
+            List.of(3L, 5L, 3L, 5L, "a")),
+        Arguments.of(
+            twoRanges,
+            atMost,
+            atLeast,
+            "age <= $1 AND id >= $2 AND name = $3",
+            List.of(5L, 3L, "a")),
+        Arguments.of(
+            twoRanges,
+            all,
+            closed,
+            "TRUE AND id >= $1 AND id <= $2 AND name = $3",
+            List.of(3L, 5L, "a")),
+        Arguments.of(twoRanges, all, all, "TRUE AND TRUE AND name = $1", List.of("a")),
+        Arguments.of(
+            inOr,
+            closed,
+            all,
+            "((age >= $1 AND age <= $2) OR (name = $3)) AND id = $4",
+            List.of(3L, 5L, "a", 7L)),
+        Arguments.of(
+            inOr, lessThan, all, "((age < $1) OR (name = $2)) AND id = $3", List.of(5L, "a", 7L)));
+  }
+
+  @ParameterizedTest
+  @MethodSource("rangeFilters")
+  void selectWithRange_numbersPlaceholdersByThePresentBounds(
+      String inputs,
+      Range<Long> ageRange,
+      Range<Long> idRange,
+      String expectedCondition,
+      List<Object> expectedParams)
+      throws Exception {
+    assertThat(compile("@LIMIT(5) List<PersonInfo>", "@IfAbsent(FAIL) " + inputs)).isEmpty();
+    Map<String, Object> values =
+        Map.of("ageIn", ageRange, "idIn", idRange, "nameIs", "a", "idIs", 7L);
+    assertThat(invokeResolver("resolveSql", values))
+        .isEqualTo("SELECT id, name FROM users WHERE " + expectedCondition + " LIMIT 5");
+    Tuple params = (Tuple) invokeResolver("resolveParams", values);
+    assertThat(IntStream.range(0, params.size()).mapToObj(params::getValue).toList())
+        .isEqualTo(expectedParams);
+  }
+
   @ParameterizedTest
   @CsvSource({
     "long",
@@ -302,16 +410,39 @@ class SelectFilterCodegenTest {
   /** Compiles a trait with the given response type and inputs, and returns its generated SQL. */
   private String generateSql(String responseType, String inputs) throws Exception {
     assertThat(compile(responseType, inputs)).isEmpty();
+    return (String) invokeResolver("resolveSql", Map.of());
+  }
+
+  /**
+   * Invokes a resolver of the compiled vajram. The filters passed to it return the given values
+   * from the methods of the same name.
+   */
+  private Object invokeResolver(String resolverName, Map<String, Object> filterValues)
+      throws Exception {
     try (URLClassLoader classLoader =
         new URLClassLoader(new URL[] {classesDir().toUri().toURL()}, getClass().getClassLoader())) {
-      Method resolveSql =
+      Method resolver =
           Arrays.stream(classLoader.loadClass("fixtures.TestQuery_VertxSql").getDeclaredMethods())
-              .filter(m -> m.getName().equals("resolveSql"))
+              .filter(m -> m.getName().equals(resolverName))
               .findFirst()
               .orElseThrow();
-      resolveSql.setAccessible(true);
-      return (String) resolveSql.invoke(null, new Object[resolveSql.getParameterCount()]);
+      resolver.setAccessible(true);
+      Object[] filters =
+          Arrays.stream(resolver.getParameterTypes())
+              .map(type -> stubFilter(type, filterValues))
+              .toArray();
+      return resolver.invoke(null, filters);
     }
+  }
+
+  private static Object stubFilter(Class<?> filterType, Map<String, Object> values) {
+    return Proxy.newProxyInstance(
+        filterType.getClassLoader(),
+        new Class<?>[] {filterType},
+        (proxy, method, args) ->
+            values.containsKey(method.getName())
+                ? values.get(method.getName())
+                : stubFilter(method.getReturnType(), values));
   }
 
   /** Returns the compilation errors of both the codegen phases. */

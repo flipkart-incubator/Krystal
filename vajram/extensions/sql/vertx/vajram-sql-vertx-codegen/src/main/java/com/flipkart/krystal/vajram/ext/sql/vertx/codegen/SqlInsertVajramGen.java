@@ -23,7 +23,6 @@ import com.flipkart.krystal.vajram.ext.sql.codegen.InsertQueryBuilder;
 import com.flipkart.krystal.vajram.ext.sql.codegen.InsertQueryModel;
 import com.flipkart.krystal.vajram.ext.sql.codegen.InsertQueryModel.TableColumn;
 import com.flipkart.krystal.vajram.ext.sql.codegen.SqlCodegenUtil;
-import com.flipkart.krystal.vajram.ext.sql.codegen.SqlDriverConfig;
 import com.flipkart.krystal.vajram.ext.sql.codegen.SqlModelParser;
 import com.flipkart.krystal.vajram.ext.sql.codegen.SqlQueryModel;
 import com.flipkart.krystal.vajram.ext.sql.codegen.SqlQueryModel.InsertResultType;
@@ -76,8 +75,6 @@ import org.checkerframework.checker.nullness.qual.Nullable;
  * </ul>
  */
 public class SqlInsertVajramGen implements CodeGenerator {
-
-  private static final SqlDriverConfig VERTX_SQL_CONFIG = paramIndex -> "$" + paramIndex;
 
   private final CodeGenUtility util;
   private final VajramInfo vajramInfo;
@@ -390,7 +387,8 @@ public class SqlInsertVajramGen implements CodeGenerator {
     } else {
       method.addStatement(
           "return $S",
-          insertQueryBuilder.buildInsertSql(model, VERTX_SQL_CONFIG, syntax, returningColNames));
+          insertQueryBuilder.buildInsertSql(
+              model, VertxSqlUtil.VERTX_SQL_CONFIG, syntax, returningColNames));
     }
 
     return method.build();
