@@ -8,6 +8,14 @@ import java.lang.annotation.Annotation;
  */
 public interface Dopant<A extends Annotation, C extends DopantConfig> {
 
+  /**
+   * Starts this dopant. For example, a server dopant opens its port here. This method must return
+   * without waiting for the application to end, because the application might not be able to accept
+   * requests until all dopants have started. A dopant which needs to keep the application running
+   * must do so in {@link #tryApplicationExit()}.
+   *
+   * @param commandLineArgs the command line arguments of the application
+   */
   default void start(String... commandLineArgs) throws Exception {
     start();
   }
