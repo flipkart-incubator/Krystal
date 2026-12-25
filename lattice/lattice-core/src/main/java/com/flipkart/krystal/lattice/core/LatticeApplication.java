@@ -46,10 +46,27 @@ public abstract class LatticeApplication {
 
   private ImmutableList<String> args = ImmutableList.of();
 
+  /** The dopants of this application once all of them have started, null before that. */
+  private @MonotonicNonNull List<Dopant> startedDopants;
+
   public abstract DependencyInjectionFramework getDependencyInjector();
 
+  /**
+   * Reads the config, creates all the dopants (and with them the Krystal graph) and starts them.
+   * Returns without waiting for the application to end. Does nothing if the application has already
+   * started.
+   *
+   * <p>{@link #run} calls this method. Only a platform which opens its port before it calls {@link
+   * #run} needs to call this method itself, before it opens the port. Quarkus is such a platform.
+   *
+   * @param args the command line arguments of the application. These must be available before the
+   *     config is read, because they contain the name of the config file.
+   */
   @SuppressWarnings("unchecked")
-  public final int run(String[] args) throws Exception {
+  public final synchronized void start(String... args) throws Exception {
+    if (startedDopants != null) {
+      return;
+    }
     this.args = ImmutableList.copyOf(args);
 
     DependencyInjectionFramework dependencyInjectionFramework = getDependencyInjector();
@@ -61,6 +78,17 @@ public abstract class LatticeApplication {
     for (Dopant<?, ?> dopant : dopants) {
       dopant.start(args);
     }
+    this.startedDopants = dopants;
+  }
+
+  /**
+   * Starts the application, if it has not already started, and waits for it to end.
+   *
+   * @return the exit code of the application
+   */
+  public final int run(String[] args) throws Exception {
+    start(args);
+    List<Dopant> dopants = requireNonNull(startedDopants);
     var itr = dopants.listIterator(dopants.size());
     int exitCode = 0;
     while (itr.hasPrevious()) {
@@ -72,7 +100,16 @@ public abstract class LatticeApplication {
     return exitCode;
   }
 
-  public LatticeAppConfig loadConfig(LatticeAppBootstrap latticeAppBootstrap) {
+  /**
+   * Reads the config from the file named by the command line option {@code -l} (or {@code
+   * --lattice_config_file}). The file must be in the classpath. Without this option, the config is
+   * empty and every dopant uses its defaults.
+   *
+   * <p>This method is final so that the command line is the only source of the config.
+   *
+   * @throws IllegalArgumentException if the file is not in the classpath
+   */
+  public final LatticeAppConfig loadConfig(LatticeAppBootstrap latticeAppBootstrap) {
     YAMLMapper yamlMapper = getYAMLMapper(latticeAppBootstrap);
     Option latticeConfigFileOption =
         new Option("l", "lattice_config_file", true, "Lattice app config file");
@@ -92,7 +129,8 @@ public abstract class LatticeApplication {
     } else {
       InputStream configResource = classLoader.getResourceAsStream(latticeConfigFile);
       if (configResource == null) {
-        latticeAppConfig = new LatticeAppConfig();
+        throw new IllegalArgumentException(
+            "Lattice config file '" + latticeConfigFile + "' not found in the classpath");
       } else {
         latticeAppConfig = yamlMapper.readValue(configResource, LatticeAppConfig.class);
       }
