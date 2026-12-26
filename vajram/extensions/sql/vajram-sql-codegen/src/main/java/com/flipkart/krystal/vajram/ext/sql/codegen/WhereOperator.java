@@ -7,8 +7,12 @@ import com.palantir.javapoet.CodeBlock;
 /**
  * Generates the code for one condition of a WHERE clause: the SQL of the condition, and the values
  * of its parameters. Both must agree on the number of parameters and on their order.
+ *
+ * <p>This interface is sealed because an operator which breaks this contract can make a query
+ * silently return wrong rows. New operators must be added to this module, along with the annotation
+ * which selects them in {@link SqlModelParser#resolveComparisonOperator}.
  */
-public interface WhereOperator {
+public sealed interface WhereOperator permits SimpleWhereOperator, RangeWhereOperator {
 
   /**
    * Returns a java expression which computes the SQL of the condition, and moves {@code paramIndex}
