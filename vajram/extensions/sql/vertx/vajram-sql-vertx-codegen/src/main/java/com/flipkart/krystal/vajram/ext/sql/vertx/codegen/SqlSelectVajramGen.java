@@ -200,11 +200,19 @@ public class SqlSelectVajramGen implements CodeGenerator {
     final String parentPkAlias;
     if (hasJoins) {
       JoinSqlResult joinResult =
-          buildJoinSql(selection, whereInputs, traitOrderBys, limit.value(), resultType.isList());
+          buildJoinSql(
+              selection,
+              whereInputs,
+              traitOrderBys,
+              limit.value(),
+              resultType.isList(),
+              VertxSqlUtil.VERTX_SQL_CONFIG);
       sql.add(joinResult.sql());
       parentPkAlias = joinResult.parentPkAlias();
     } else {
-      sql.add(buildSimpleSql(selection, whereInputs, traitOrderBys, limit.value()));
+      sql.add(
+          buildSimpleSql(
+              selection, whereInputs, traitOrderBys, limit.value(), VertxSqlUtil.VERTX_SQL_CONFIG));
       parentPkAlias = null;
     }
 
@@ -370,14 +378,37 @@ public class SqlSelectVajramGen implements CodeGenerator {
       method.addParameter(TypeName.get(input.getReturnType()), input.getSimpleName().toString());
     }
     List<CodeBlock> args = new ArrayList<>();
+    List<CodeBlock> addParamStatements = new ArrayList<>();
+    boolean hasDynamicParamCount = false;
     for (WhereInput wi : whereInputs) {
       for (WhereLeaf leaf : wi.leaves()) {
         for (WhereColumn col : leaf.columns()) {
-          args.addAll(col.operator().getJavaParamAccessors(leaf, col));
+          CodeBlock accessor = col.operator().getJavaParamAccessor(leaf, col);
+          args.add(accessor);
+          if (col.operator().hasDynamicParamCount()) {
+            hasDynamicParamCount = true;
+            addParamStatements.add(CodeBlock.of("_params.addAll($L);", accessor));
+          } else {
+            addParamStatements.add(CodeBlock.of("_params.add($L);", accessor));
+          }
         }
       }
     }
-    method.addStatement("return $T.from($L)", ClassName.get(Tuple.class), varArgsToList(args));
+    if (hasDynamicParamCount) {
+      method.addCode(
+          """
+          $T<$T> _params = new $T<>();
+          $L
+          return $T.from(_params);
+          """,
+          List.class,
+          Object.class,
+          ArrayList.class,
+          CodeBlock.join(addParamStatements, "\n"),
+          Tuple.class);
+    } else {
+      method.addStatement("return $T.from($L)", ClassName.get(Tuple.class), varArgsToList(args));
+    }
     return method.build();
   }
 

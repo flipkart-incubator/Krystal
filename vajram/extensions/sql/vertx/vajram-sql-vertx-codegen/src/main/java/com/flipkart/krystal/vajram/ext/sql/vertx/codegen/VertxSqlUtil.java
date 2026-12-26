@@ -5,6 +5,7 @@ import static java.util.Objects.requireNonNull;
 
 import com.flipkart.krystal.data.Errable;
 import com.flipkart.krystal.vajram.ext.sql.codegen.SqlCodegenUtil;
+import com.flipkart.krystal.vajram.ext.sql.codegen.SqlDriverConfig;
 import com.flipkart.krystal.vajram.ext.sql.codegen.SqlQueryModel.ColumnModel;
 import com.flipkart.krystal.vajram.ext.sql.codegen.syntax.SqlSyntax;
 import com.flipkart.krystal.vajram.ext.sql.data.DataUtils;
@@ -33,6 +34,19 @@ record VertxSqlUtil(SqlCodegenUtil sqlUtil, SqlSyntax syntax, SqlDialect dialect
   static final ParameterizedTypeName ERRABLE_OF_ROW_SET_OF_ROW =
       ParameterizedTypeName.get(
           ClassName.get(Errable.class), ParameterizedTypeName.get(RowSet.class, Row.class));
+
+  static final SqlDriverConfig VERTX_SQL_CONFIG =
+      new SqlDriverConfig() {
+        @Override
+        public String getParamPlaceholder(int paramIndex) {
+          return "$" + paramIndex;
+        }
+
+        @Override
+        public CodeBlock getParamPlaceholder(CodeBlock paramIndex) {
+          return CodeBlock.of("$S + $L", "$", paramIndex);
+        }
+      };
 
   static CodeBlock varArgsToList(List<CodeBlock> args) {
     return CodeBlock.of(

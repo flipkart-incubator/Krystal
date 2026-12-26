@@ -45,7 +45,7 @@ public class VertxSqlAnnoProcessor extends AbstractKrystalAnnoProcessor {
   protected void processImpl(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
     try {
       VajramCodeGenUtility vajramUtil = new VajramCodeGenUtility(codeGenUtil());
-      SqlModelParser parser = new SqlModelParser(vajramUtil, paramIndex -> "$" + paramIndex);
+      SqlModelParser parser = new SqlModelParser(vajramUtil);
       parser.validateTableAndWhereElements(roundEnv);
 
       for (Element element : roundEnv.getElementsAnnotatedWith(Table.class)) {

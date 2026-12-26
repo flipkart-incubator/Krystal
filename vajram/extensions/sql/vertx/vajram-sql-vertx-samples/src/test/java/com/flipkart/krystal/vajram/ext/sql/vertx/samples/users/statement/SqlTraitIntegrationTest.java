@@ -22,6 +22,8 @@ import com.flipkart.krystal.vajram.ext.sql.vertx.samples.users.clause.OrderAmoun
 import com.flipkart.krystal.vajram.ext.sql.vertx.samples.users.clause.OrderAmountLtePredicate;
 import com.flipkart.krystal.vajram.ext.sql.vertx.samples.users.clause.OrderInfo;
 import com.flipkart.krystal.vajram.ext.sql.vertx.samples.users.clause.OrderItemInfo;
+import com.flipkart.krystal.vajram.ext.sql.vertx.samples.users.clause.OrderTimeAndAmountInRange;
+import com.flipkart.krystal.vajram.ext.sql.vertx.samples.users.clause.OrderTimeInRangeOrAmountPredicate;
 import com.flipkart.krystal.vajram.ext.sql.vertx.samples.users.clause.OrderTimeIsInRange;
 import com.flipkart.krystal.vajram.ext.sql.vertx.samples.users.clause.OrderTimeRangePredicate;
 import com.flipkart.krystal.vajram.ext.sql.vertx.samples.users.clause.OrderUserIdEquals;
@@ -61,6 +63,7 @@ import io.vertx.sqlclient.Tuple;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
@@ -70,6 +73,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -1081,6 +1087,187 @@ class SqlTraitIntegrationTest {
             });
   }
 
+  // ─── @IsInRange with ranges which may have an open end ───────────────────────────
+
+  /** Order ids of Alisha are 10 to 15. Their order times are 1000 to 6000, in the same order. */
+  private static Stream<Arguments> timeRangesOfAlisha() {
+    return Stream.of(
+        Arguments.of(Range.closed(3000L, 5000L), List.of(12L, 13L, 14L)),
+        Arguments.of(Range.open(3000L, 5000L), List.of(13L)),
+        Arguments.of(Range.atLeast(5000L), List.of(14L, 15L)),
+        Arguments.of(Range.greaterThan(5000L), List.of(15L)),
+        Arguments.of(Range.atMost(2000L), List.of(10L, 11L)),
+        Arguments.of(Range.lessThan(2000L), List.of(10L)),
+        Arguments.of(Range.all(), List.of(10L, 11L, 12L, 13L, 14L, 15L)));
+  }
+
+  @ParameterizedTest
+  @MethodSource("timeRangesOfAlisha")
+  void getOrdersByTimeInRange_anyRange_returnsOrdersInRange(
+      Range<Long> range, List<Long> expectedOrderIds) {
+    CompletableFuture<List<OrderInfo>> future;
+    try (VajramKryonExecutor executor = createExecutor("getOrdersByTimeInRange_any")) {
+      future =
+          executor.execute(
+              GetOrdersByTimeInRange_Req._builder().where(timeInRange(range))._build(),
+              VajramExecutionConfig.builder().executionId("getOrdersByTimeInRange_any").build());
+    }
+    // This trait returns the orders of all the users, so look only at those of Alisha
+    assertThat(future)
+        .succeedsWithin(TIMEOUT)
+        .satisfies(
+            orders ->
+                assertThat(orders)
+                    .filteredOn(order -> order.userId() == 1L)
+                    .extracting(OrderInfo::orderId)
+                    .containsExactlyElementsOf(expectedOrderIds));
+  }
+
+  @ParameterizedTest
+  @MethodSource("timeRangesOfAlisha")
+  void getOrdersByUserOrAmountInTimeRange_anyRange_appliesFilterBeforeRange(
+      Range<Long> range, List<Long> expectedOrderIds) {
+    CompletableFuture<List<OrderInfo>> future;
+    try (VajramKryonExecutor executor = createExecutor("filterBeforeRange")) {
+      future =
+          executor.execute(
+              GetOrdersByUserOrAmountInTimeRange_Req._builder()
+                  .where(
+                      OrderUserOrAmountPredicate._builder()
+                          .orWithUserId(userIs(1L))
+                          .orWithAmount(amountAbove(1_000_000L))
+                          ._build())
+                  .and(timeInRange(range))
+                  ._build(),
+              VajramExecutionConfig.builder().executionId("filterBeforeRange").build());
+    }
+    assertOrderIds(future, expectedOrderIds);
+  }
+
+  @ParameterizedTest
+  @MethodSource("timeRangesOfAlisha")
+  void getUserOrdersInRanges_anyRange_appliesSecondRangeAndFilterAfterRanges(
+      Range<Long> range, List<Long> expectedOrderIds) {
+    // All the orders of Alisha have an amount of 5000
+    Map<Range<Long>, List<Long>> expectedByAmountRange =
+        Map.of(
+            Range.closed(4000L, 5000L), expectedOrderIds,
+            Range.atLeast(5000L), expectedOrderIds,
+            Range.greaterThan(5000L), List.of(),
+            Range.atMost(5000L), expectedOrderIds,
+            Range.lessThan(5000L), List.of(),
+            Range.all(), expectedOrderIds);
+    expectedByAmountRange.forEach(
+        (amountRange, expected) -> {
+          CompletableFuture<List<OrderInfo>> future;
+          try (VajramKryonExecutor executor = createExecutor("twoRanges")) {
+            future =
+                executor.execute(
+                    GetUserOrdersInRanges_Req._builder()
+                        .where(
+                            OrderTimeAndAmountInRange._builder()
+                                .orderTimeRange(range)
+                                .amountRange(amountRange)
+                                ._build())
+                        .and(userIs(1L))
+                        ._build(),
+                    VajramExecutionConfig.builder().executionId("twoRanges").build());
+          }
+          assertOrderIds(future, expected);
+        });
+  }
+
+  @ParameterizedTest
+  @MethodSource("timeRangesOfAlisha")
+  void getUserOrdersByTimeInRangeOrAmount_anyRange_appliesRangeInsideOrBranch(
+      Range<Long> range, List<Long> expectedOrderIds) {
+    CompletableFuture<List<OrderInfo>> future;
+    try (VajramKryonExecutor executor = createExecutor("rangeInOrBranch")) {
+      future =
+          executor.execute(
+              GetUserOrdersByTimeInRangeOrAmount_Req._builder()
+                  .where(
+                      OrderTimeInRangeOrAmountPredicate._builder()
+                          .orWithTime(timeInRange(range))
+                          .orWithAmount(amountAbove(1_000_000L))
+                          ._build())
+                  .and(userIs(1L))
+                  ._build(),
+              VajramExecutionConfig.builder().executionId("rangeInOrBranch").build());
+    }
+    assertOrderIds(future, expectedOrderIds);
+  }
+
+  @ParameterizedTest
+  @MethodSource("timeRangesOfAlisha")
+  void getUserOrdersWithItemsByTimeInRange_anyRange_filtersJoin(
+      Range<Long> range, List<Long> expectedOrderIds) {
+    CompletableFuture<List<OrderWithItems>> future;
+    try (VajramKryonExecutor executor = createExecutor("rangeInJoin")) {
+      future =
+          executor.execute(
+              GetUserOrdersWithItemsByTimeInRange_Req._builder()
+                  .where(timeInRange(range))
+                  .and(userIs(1L))
+                  ._build(),
+              VajramExecutionConfig.builder().executionId("rangeInJoin").build());
+    }
+    assertOrderIdsWithItems(future, expectedOrderIds);
+  }
+
+  @ParameterizedTest
+  @MethodSource("timeRangesOfAlisha")
+  void getFirstUserOrdersWithItemsByTimeInRange_anyRange_filtersJoinWithLimit(
+      Range<Long> range, List<Long> expectedOrderIds) {
+    CompletableFuture<List<OrderWithItems>> future;
+    try (VajramKryonExecutor executor = createExecutor("rangeInJoinWithLimit")) {
+      future =
+          executor.execute(
+              GetFirstUserOrdersWithItemsByTimeInRange_Req._builder()
+                  .where(timeInRange(range))
+                  .and(userIs(1L))
+                  ._build(),
+              VajramExecutionConfig.builder().executionId("rangeInJoinWithLimit").build());
+    }
+    assertOrderIdsWithItems(future, expectedOrderIds.stream().limit(2).toList());
+  }
+
+  private static OrderTimeIsInRange timeInRange(Range<Long> range) {
+    return OrderTimeIsInRange._builder().orderTimeRange(range)._build();
+  }
+
+  private static OrderUserIdEquals userIs(long userId) {
+    return OrderUserIdEquals._builder().userIdIs(userId)._build();
+  }
+
+  private static OrderAmountGtPredicate amountAbove(long amount) {
+    return OrderAmountGtPredicate._builder().amountGreaterThan(amount)._build();
+  }
+
+  private static void assertOrderIds(
+      CompletableFuture<List<OrderInfo>> future, List<Long> expectedOrderIds) {
+    assertThat(future)
+        .succeedsWithin(TIMEOUT)
+        .satisfies(
+            orders ->
+                assertThat(orders)
+                    .extracting(OrderInfo::orderId)
+                    .containsExactlyElementsOf(expectedOrderIds));
+  }
+
+  private static void assertOrderIdsWithItems(
+      CompletableFuture<List<OrderWithItems>> future, List<Long> expectedOrderIds) {
+    assertThat(future)
+        .succeedsWithin(TIMEOUT)
+        .satisfies(
+            orders -> {
+              assertThat(orders)
+                  .extracting(OrderWithItems::orderId)
+                  .containsExactlyElementsOf(expectedOrderIds);
+              assertThat(orders).allSatisfy(order -> assertThat(order.orderItems()).isNotEmpty());
+            });
+  }
+
   // ─── GetOrdersByTimeInRange (@IsInRange — empty result) ────────────────────────
 
   @Test
@@ -1580,6 +1767,18 @@ class SqlTraitIntegrationTest {
     traitBinder
         .bindTrait(GetOrdersByUserOrAmountInTimeRange_Req.class)
         .to(GetOrdersByUserOrAmountInTimeRange_VertxSql_Req.class);
+    traitBinder
+        .bindTrait(GetUserOrdersInRanges_Req.class)
+        .to(GetUserOrdersInRanges_VertxSql_Req.class);
+    traitBinder
+        .bindTrait(GetUserOrdersByTimeInRangeOrAmount_Req.class)
+        .to(GetUserOrdersByTimeInRangeOrAmount_VertxSql_Req.class);
+    traitBinder
+        .bindTrait(GetUserOrdersWithItemsByTimeInRange_Req.class)
+        .to(GetUserOrdersWithItemsByTimeInRange_VertxSql_Req.class);
+    traitBinder
+        .bindTrait(GetFirstUserOrdersWithItemsByTimeInRange_Req.class)
+        .to(GetFirstUserOrdersWithItemsByTimeInRange_VertxSql_Req.class);
     traitBinder.bindTrait(GetAllOrders_Req.class).to(GetAllOrders_VertxSql_Req.class);
     traitBinder
         .bindTrait(GetAllOrdersWithItems_Req.class)
@@ -1617,6 +1816,10 @@ class SqlTraitIntegrationTest {
                     GetOrdersByMaxAmount_Req._VAJRAM_ID,
                     GetOrdersByTimeInRange_Req._VAJRAM_ID,
                     GetOrdersByUserOrAmountInTimeRange_Req._VAJRAM_ID,
+                    GetUserOrdersInRanges_Req._VAJRAM_ID,
+                    GetUserOrdersByTimeInRangeOrAmount_Req._VAJRAM_ID,
+                    GetUserOrdersWithItemsByTimeInRange_Req._VAJRAM_ID,
+                    GetFirstUserOrdersWithItemsByTimeInRange_Req._VAJRAM_ID,
                     GetAllOrders_Req._VAJRAM_ID,
                     GetAllOrdersWithItems_Req._VAJRAM_ID,
                     GetRecentOrders_Req._VAJRAM_ID,

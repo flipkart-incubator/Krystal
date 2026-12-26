@@ -93,7 +93,7 @@ the annotation):
 | `@IsEqualTo` | `=` | any type |
 | `@IsGreaterThan` / `@IsLessThan` | `>` / `<` | numeric or temporal (`LocalDate`, `LocalDateTime`, `OffsetDateTime`) |
 | `@IsGreaterThanOrEqual` / `@IsLessThanOrEqual` | `>=` / `<=` | same type constraints |
-| `@IsInRange` | dynamic, based on the `Range<T>` passed at runtime | method must return `com.google.common.collect.Range<T>`; `Range.closed/open/closedOpen/openClosed` map to the corresponding `>=`/`>`/`<=`/`<` combination. Use this only when the caller should control the range shape — otherwise prefer the fixed comparison operators above. |
+| `@IsInRange` | dynamic, based on the `Range<T>` passed at runtime | method must return `com.google.common.collect.Range<T>`; `Range.closed/open/closedOpen/openClosed` map to the corresponding `>=`/`>`/`<=`/`<` combination, and ranges with an open end (`atLeast/atMost/all/...`) leave out the missing bound. Use this only when the caller should control the range shape — otherwise prefer the fixed comparison operators above. |
 
 For **OR** across predicates, wrap them in a `SqlOrPredicate`:
 

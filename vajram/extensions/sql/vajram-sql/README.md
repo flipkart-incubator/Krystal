@@ -553,6 +553,11 @@ bound types:
 | `Range.open(a, b)`          | `column > $1 AND column < $2`             |
 | `Range.closedOpen(a, b)`    | `column >= $1 AND column < $2`            |
 | `Range.openClosed(a, b)`    | `column > $1 AND column <= $2`            |
+| `Range.atLeast(a)`          | `column >= $1`                            |
+| `Range.greaterThan(a)`      | `column > $1`                             |
+| `Range.atMost(b)`           | `column <= $1`                            |
+| `Range.lessThan(b)`         | `column < $1`                             |
+| `Range.all()`               | `TRUE`                                    |
 
 **Compile-time invariants:**
 
